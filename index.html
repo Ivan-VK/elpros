@@ -1,0 +1,2474 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ELPROS – AI Laboratorijski Asistent</title>
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif']
+                    },
+                    colors: {
+                        navy: {
+                            800: '#162544',
+                            900: '#0b1528',
+                            950: '#070e1c'
+                        }
+                    }
+                }
+            }
+        };
+    </script>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <!-- PeerJS CDN (WebRTC prijenos slika s mobitela) -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <!-- QRCode.js CDN (Generiranje QR koda) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+        }
+        /* Stilovi za uredan PDF ispis izvještaja */
+        @media print {
+            body {
+                background: #ffffff !important;
+                color: #000000 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-only {
+                display: block !important;
+            }
+            .print-card {
+                box-shadow: none !important;
+                border: 1px solid #cbd5e1 !important;
+                break-inside: avoid;
+            }
+            #teacherModal {
+                position: static !important;
+                background: #ffffff !important;
+                padding: 0 !important;
+            }
+            #teacherModalContent {
+                max-height: none !important;
+                overflow: visible !important;
+                box-shadow: none !important;
+                border: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-900 antialiased">
+
+    <!-- ==================== OBAVIJESTI (TOAST KONTEJNER) ==================== -->
+    <div id="toastContainer" class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-2 no-print"></div>
+
+    <!-- ========================================================================= -->
+    <!-- MOBILNI PRIKAZ (#mobileView) - SKRIVEN PO DEFAULTU (SAMO ?mobilePeer=...) -->
+    <!-- ========================================================================= -->
+    <div id="mobileView" class="hidden min-h-screen flex flex-col bg-slate-100 text-slate-900">
+        <!-- Mobilno zaglavlje -->
+        <header class="bg-navy-900 text-white px-4 py-4 shadow-md">
+            <div class="max-w-lg mx-auto flex items-center justify-between gap-2">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center shrink-0 shadow">
+                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-base font-extrabold leading-tight">ELPROS Mobitel</h1>
+                        <p id="mobileStationLabel" class="text-xs text-blue-200">Slanje slika na radno mjesto</p>
+                    </div>
+                </div>
+                <button id="btnMobileBackDesktop" type="button" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-blue-100 transition cursor-pointer">
+                    Povratak na glavnu aplikaciju
+                </button>
+            </div>
+        </header>
+
+        <!-- Mobilni sadržaj -->
+        <div class="flex-1 max-w-lg w-full mx-auto p-4 space-y-4">
+            <!-- Status veze -->
+            <div id="mobileConnBox" class="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3.5 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <span id="mobileConnDot" class="w-3 h-3 rounded-full bg-amber-500 animate-pulse shrink-0"></span>
+                    <span id="mobileConnText" class="text-sm font-bold text-amber-900">Povezivanje s računalom...</span>
+                </div>
+                <button id="btnMobileReconnect" type="button" class="hidden px-3 py-1.5 rounded-xl bg-navy-900 text-white text-xs font-bold cursor-pointer">
+                    Poveži opet
+                </button>
+            </div>
+
+            <!-- Veliki gumbi za slikanje i galeriju -->
+            <div class="grid grid-cols-1 gap-3">
+                <label for="mobileInputCamera" class="w-full py-4 px-5 rounded-2xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-extrabold text-base shadow-md flex items-center justify-center gap-2 cursor-pointer transition">
+                    <span>📷 Uslikaj fotoaparatom</span>
+                </label>
+                <input id="mobileInputCamera" type="file" accept="image/*" capture="environment" class="hidden">
+
+                <label for="mobileInputGallery" class="w-full py-3.5 px-5 rounded-2xl bg-white hover:bg-slate-50 active:bg-slate-100 text-navy-900 border-2 border-slate-300 font-bold text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer transition">
+                    <span>🖼️ Odaberi iz galerije (više slika)</span>
+                </label>
+                <input id="mobileInputGallery" type="file" accept="image/*" multiple class="hidden">
+            </div>
+
+            <!-- Lista odabranih slika -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-bold text-slate-800">Odabrane fotografije (<span id="mobileImgCount">0</span> / 8)</h2>
+                    <button id="btnMobileClearList" type="button" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">
+                        Očisti listu
+                    </button>
+                </div>
+
+                <label class="flex items-center gap-2.5 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 cursor-pointer">
+                    <input id="mobileReplaceCheckbox" type="checkbox" checked class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500">
+                    <span class="font-semibold">Zamijeni stare slike na računalu</span>
+                </label>
+
+                <div id="mobilePreviewGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div class="col-span-full text-center py-6 text-xs text-slate-400">
+                        Nema odabranih slika. Uslikajte široki kadar stola i krupne kadrove instrumenata.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Napredak i potvrda slanja -->
+            <div id="mobileSendProgress" class="hidden rounded-2xl bg-blue-50 border border-blue-200 p-3.5 text-sm font-semibold text-blue-900 text-center"></div>
+            <div id="mobileSendSuccess" class="hidden rounded-2xl bg-emerald-50 border-2 border-emerald-400 p-4 text-sm font-bold text-emerald-900 text-center">
+                Poslano! Slike su stigle na računalo.
+            </div>
+
+            <!-- Veliki gumb za slanje -->
+            <button id="btnMobileSend" type="button" disabled class="w-full py-4 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-extrabold text-base shadow-lg transition cursor-pointer">
+                🚀 Pošalji slike na računalo (0)
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- GLAVNA DESKTOP APLIKACIJA (#desktopApp) - UVIJEK VIDLJIVA PO DEFAULTU     -->
+    <!-- ========================================================================= -->
+    <div id="desktopApp" class="min-h-screen flex flex-col">
+
+        <!-- ==================== ZAGLAVLJE ==================== -->
+        <header id="appHeader" class="bg-navy-900 text-white shadow-lg sticky top-0 z-40 no-print">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+                <!-- Logo i naziv vježbe -->
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center shadow-md shrink-0">
+                        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-tight">ELPROS Laboratorij</h1>
+                        <p id="headerExerciseName" class="text-xs text-blue-200 font-medium">Određivanje otpora U-I metodom</p>
+                    </div>
+                </div>
+
+                <!-- Podaci prijavljenog učenika i bodovi uživo -->
+                <div id="headerStudentBadge" class="hidden flex-1 max-w-2xl bg-navy-800/90 border border-slate-700/80 rounded-2xl px-4 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+                        <span id="hdrBench" class="px-2.5 py-0.5 rounded-lg bg-blue-600 text-white font-bold">Radno mjesto 1</span>
+                        <span id="hdrName" class="font-bold text-white">Ime Prezime</span>
+                        <span id="hdrClass" class="px-2 py-0.5 rounded-md bg-slate-700 text-slate-200 font-semibold">2.E</span>
+                        <span id="hdrGroup" class="px-2 py-0.5 rounded-md bg-cyan-900/80 text-cyan-200 border border-cyan-700/60 font-semibold">Grupa A</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                        <span id="hdrTotalScore" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-extrabold">100 / 100 bod.</span>
+                        <span class="text-slate-300">Spoj: <strong id="hdrScoreSpoj" class="text-white">30</strong></span>
+                        <span class="text-slate-300">Opsezi: <strong id="hdrScoreOpsezi" class="text-white">20</strong></span>
+                        <span class="text-slate-300">Očitanje: <strong id="hdrScoreOcitanje" class="text-white">25</strong></span>
+                        <span class="text-slate-300">Izračun: <strong id="hdrScoreIzracun" class="text-white">25</strong></span>
+                    </div>
+                </div>
+
+                <!-- Gumb Nastavnik / Postavke -->
+                <button id="btnOpenTeacher" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sm font-bold text-white flex items-center gap-2 transition shadow-sm cursor-pointer">
+                    <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                    </svg>
+                    <span>Nastavnik / Postavke</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Upozorenje ako API ključ nije postavljen -->
+        <div id="apiMissingBanner" class="hidden bg-amber-50 border-b border-amber-300 px-4 py-2.5 text-center text-xs sm:text-sm text-amber-900 font-medium no-print">
+            Napomena: Google Gemini API ključ još nije unesen. Nastavnik ga može postaviti klikom na <strong>Nastavnik / Postavke</strong> (PIN za nastavnika).
+        </div>
+
+        <!-- ==================== GLAVNI SADRŽAJ ==================== -->
+        <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+            <!-- ==================== 1. PRIJAVA UČENIKA (#loginView) ==================== -->
+            <section id="loginView" class="max-w-xl mx-auto mt-4 sm:mt-8 bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
+                <div class="bg-gradient-to-r from-navy-900 to-navy-800 px-6 py-6 text-white">
+                    <span class="inline-block px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-200 text-xs font-bold uppercase tracking-wider mb-2">
+                        Elektrotehnički laboratorij
+                    </span>
+                    <h2 class="text-2xl font-extrabold">Prijava učenika za laboratorijsku vježbu</h2>
+                    <p id="loginExerciseSubtitle" class="text-sm text-blue-200 mt-1">Aktivna vježba: Određivanje otpora U-I metodom</p>
+                </div>
+
+                <form id="studentLoginForm" class="p-6 sm:p-8 space-y-5">
+                    <!-- Odabir radnog mjesta -->
+                    <div>
+                        <label for="inputBench" class="block text-sm font-bold text-slate-700 mb-1.5">Broj radnog mjesta (pamti se na ovom računalu)</label>
+                        <select id="inputBench" class="w-full rounded-xl border-2 border-slate-300 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-900 focus:border-blue-600 focus:bg-white outline-none transition">
+                            <option value="Radno mjesto 1">Radno mjesto 1</option>
+                            <option value="Radno mjesto 2">Radno mjesto 2</option>
+                            <option value="Radno mjesto 3">Radno mjesto 3</option>
+                            <option value="Radno mjesto 4">Radno mjesto 4</option>
+                            <option value="Radno mjesto 5">Radno mjesto 5</option>
+                            <option value="Radno mjesto 6">Radno mjesto 6</option>
+                            <option value="Radno mjesto 7">Radno mjesto 7</option>
+                            <option value="Radno mjesto 8">Radno mjesto 8</option>
+                            <option value="Radno mjesto 9">Radno mjesto 9</option>
+                            <option value="Radno mjesto 10">Radno mjesto 10</option>
+                            <option value="Radno mjesto 11">Radno mjesto 11</option>
+                            <option value="Radno mjesto 12">Radno mjesto 12</option>
+                        </select>
+                    </div>
+
+                    <!-- Ime i Prezime -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label for="inputFirstName" class="block text-sm font-bold text-slate-700 mb-1.5">Ime</label>
+                            <input id="inputFirstName" type="text" required placeholder="npr. Ivan" class="w-full rounded-xl border-2 border-slate-300 px-4 py-2.5 text-sm focus:border-blue-600 outline-none transition">
+                        </div>
+                        <div>
+                            <label for="inputLastName" class="block text-sm font-bold text-slate-700 mb-1.5">Prezime</label>
+                            <input id="inputLastName" type="text" required placeholder="npr. Horvat" class="w-full rounded-xl border-2 border-slate-300 px-4 py-2.5 text-sm focus:border-blue-600 outline-none transition">
+                        </div>
+                    </div>
+
+                    <!-- Razred i Grupa (jedan pored drugog) -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label for="inputClass" class="block text-sm font-bold text-slate-700 mb-1.5">Razred</label>
+                            <input id="inputClass" type="text" required placeholder="npr. 2.E" class="w-full rounded-xl border-2 border-slate-300 px-4 py-2.5 text-sm focus:border-blue-600 outline-none transition">
+                        </div>
+                        <div>
+                            <label for="inputGroup" class="block text-sm font-bold text-slate-700 mb-1.5">Grupa</label>
+                            <input id="inputGroup" type="text" required placeholder="npr. A, B, 1, 2" class="w-full rounded-xl border-2 border-slate-300 px-4 py-2.5 text-sm focus:border-blue-600 outline-none transition">
+                        </div>
+                    </div>
+
+                    <!-- Info okvir o pravilnom spoju -->
+                    <div class="rounded-2xl bg-blue-50 border border-blue-200 p-4 text-xs sm:text-sm text-blue-900 space-y-1">
+                        <p class="font-bold">Opis vježbe i formula:</p>
+                        <p id="loginExerciseDesc" class="text-blue-800"></p>
+                        <p class="font-mono text-xs bg-white/80 inline-block px-2.5 py-1 rounded-lg border border-blue-200 mt-1" id="loginExerciseFormula"></p>
+                    </div>
+
+                    <button type="submit" class="w-full py-3.5 px-6 rounded-2xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-extrabold text-base shadow-lg shadow-blue-600/25 transition cursor-pointer">
+                        Započni vježbu →
+                    </button>
+                </form>
+            </section>
+
+            <!-- ==================== 2. RADNI PROSTOR VJEŽBE (#workspaceView) ==================== -->
+            <div id="workspaceView" class="hidden space-y-6">
+
+                <!-- SEKCIJA: IZVOR SLIKE (3 TABA: QR MOBITEL / UČITAJ SLIKE / 4K KAMERE) -->
+                <section class="bg-white rounded-3xl shadow-md border border-slate-200 overflow-hidden no-print">
+                    <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-xl bg-navy-900 text-white flex items-center justify-center shrink-0">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <h2 class="text-base font-extrabold text-slate-900">Izvor slika radnog mjesta</h2>
+                                <p class="text-xs text-slate-500">Odaberite prijenos mobitelom preko QR koda, učitavanje fotografija s računala ili 4K USB kamere</p>
+                            </div>
+                        </div>
+
+                        <!-- 3 kartice izvora slike -->
+                        <div class="inline-flex flex-wrap rounded-xl bg-slate-200 p-1 gap-1">
+                            <button id="tabSourceQR" type="button" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition bg-white text-navy-900 shadow-sm cursor-pointer">
+                                A) Mobitel preko QR koda
+                            </button>
+                            <button id="tabSourceUpload" type="button" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition text-slate-600 hover:text-slate-900 cursor-pointer">
+                                B) Učitaj slike s računala
+                            </button>
+                            <button id="tabSourceCamera" type="button" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition text-slate-600 hover:text-slate-900 cursor-pointer">
+                                C) USB Kamere uživo (4K)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- TAB A: MOBITEL PREKO QR KODA -->
+                    <div id="panelSourceQR" class="p-5 space-y-4">
+                        <!-- Upozorenje za file:// protokol -->
+                        <div id="qrFileProtocolNotice" class="hidden rounded-2xl bg-amber-50 border border-amber-300 p-4 text-xs sm:text-sm text-amber-900 space-y-1">
+                            <p class="font-bold">Napomena za pokretanje preko lokalne datoteke (file://):</p>
+                            <p>
+                                Mobitel ne može otvoriti lokalnu <code>file://</code> putanju s računala. Za skeniranje mobitelom postavite ovu datoteku na <strong>GitHub Pages</strong> ili lokalni web server i po želji upišite njezin URL u <strong>Nastavnik / Postavke → Javna URL adresa za QR kod</strong>. Za lokalno testiranje koristite <strong>Tab B (Učitaj slike s računala)</strong> ili gumb <strong>Otvori mobilni prikaz (test)</strong>.
+                            </p>
+                        </div>
+
+                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+                            <!-- QR kutija -->
+                            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col items-center text-center space-y-3">
+                                <div id="qrStatusBadge" class="w-full px-3 py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold flex items-center justify-center gap-2">
+                                    <span id="qrStatusDot" class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
+                                    <span id="qrStatusText">Čekam povezivanje mobitela...</span>
+                                </div>
+
+                                <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+                                    <div id="qrCodeBox" class="w-[180px] h-[180px] flex items-center justify-center text-xs text-slate-400">
+                                        Generiranje QR koda...
+                                    </div>
+                                </div>
+
+                                <div class="text-xs text-slate-600 space-y-1">
+                                    <div>Kod sesije: <code id="qrSessionIdLabel" class="bg-slate-200 text-navy-900 font-bold px-2 py-0.5 rounded">---</code></div>
+                                    <p class="text-[11px] text-slate-500">Skenirajte QR kod mobitelom i pošaljite 1 do 8 fotografija.</p>
+                                </div>
+
+                                <div class="flex flex-wrap items-center justify-center gap-2 w-full">
+                                    <button id="btnOpenMobileTest" type="button" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer">
+                                        Otvori mobilni prikaz (test)
+                                    </button>
+                                    <button id="btnNewQR" type="button" class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold transition cursor-pointer">
+                                        Novi QR kod
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Galerija primljenih slika s mobitela -->
+                            <div class="lg:col-span-2 bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+                                    <div>
+                                        <h3 class="text-sm font-bold text-slate-900">Primljene fotografije s mobitela (<span id="qrGalleryCount">0</span> / 8)</h3>
+                                        <p class="text-xs text-slate-500">Sve slike u galeriji šalju se zajedno Gemini AI-ju pri provjeri</p>
+                                    </div>
+                                    <button id="btnClearQRImages" type="button" class="px-3 py-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-700 text-xs font-bold transition cursor-pointer">
+                                        Očisti sve slike
+                                    </button>
+                                </div>
+                                <div id="qrGalleryGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-3 min-h-[170px]">
+                                    <div class="col-span-full flex items-center justify-center py-8 text-xs sm:text-sm text-slate-400 text-center">
+                                        Još nema primljenih slika. Skenirajte QR kod mobitelom i pošaljite fotografije radnog mjesta.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TAB B: UČITAJ SLIKE S RAČUNALA -->
+                    <div id="panelSourceUpload" class="hidden p-5 space-y-4">
+                        <div id="uploadDropzone" class="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl p-6 bg-slate-50 text-center space-y-3 transition">
+                            <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <p class="text-sm font-bold text-slate-800">Povucite i ispustite fotografije ovdje ili odaberite datoteke</p>
+                                <p class="text-xs text-slate-500 mt-1">Podržano 1 do 8 JPG/PNG fotografija (automatsko smanjenje na max 1600px)</p>
+                            </div>
+                            <div class="flex flex-wrap items-center justify-center gap-2">
+                                <label for="inputUploadFiles" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer transition shadow-sm">
+                                    Odaberi fotografije s računala
+                                </label>
+                                <button id="btnClearUploadImages" type="button" class="px-4 py-2 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 text-xs font-bold transition cursor-pointer">
+                                    Očisti sve slike
+                                </button>
+                            </div>
+                            <input id="inputUploadFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple class="hidden">
+                        </div>
+
+                        <div class="space-y-2">
+                            <div class="text-xs font-bold text-slate-600">Učitane fotografije (<span id="uploadGalleryCount">0</span> / 8):</div>
+                            <div id="uploadGalleryGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                <div class="col-span-full text-center py-6 text-xs text-slate-400 bg-slate-50 rounded-xl border border-slate-200">
+                                    Nema učitanih fotografija.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TAB C: USB KAMERE UŽIVO (4K) -->
+                    <div id="panelSourceCamera" class="hidden p-5 space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <p class="text-xs sm:text-sm text-slate-600">Odaberite Lijevu i Desnu USB kameru (ciljna 4K rezolucija 3840×2160):</p>
+                            <button id="btnRefreshCameras" type="button" class="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs sm:text-sm font-bold transition cursor-pointer">
+                                Pokreni / Osvježi kamere
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <!-- Lijeva kamera -->
+                            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-xs font-extrabold uppercase text-slate-700">Lijeva kamera (4K)</span>
+                                    <select id="selectCamLeft" class="text-xs rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 max-w-[220px] outline-none">
+                                        <option value="">-- Odaberi kameru --</option>
+                                    </select>
+                                </div>
+                                <div class="aspect-video bg-slate-900 rounded-xl overflow-hidden relative flex items-center justify-center">
+                                    <video id="videoLeft" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                                    <span id="statusCamLeft" class="absolute text-xs text-slate-300 bg-black/60 px-3 py-1 rounded-lg">Kamera nije pokrenuta</span>
+                                </div>
+                            </div>
+
+                            <!-- Desna kamera -->
+                            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-xs font-extrabold uppercase text-slate-700">Desna kamera (4K)</span>
+                                    <select id="selectCamRight" class="text-xs rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 max-w-[220px] outline-none">
+                                        <option value="">-- Odaberi kameru --</option>
+                                    </select>
+                                </div>
+                                <div class="aspect-video bg-slate-900 rounded-xl overflow-hidden relative flex items-center justify-center">
+                                    <video id="videoRight" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                                    <span id="statusCamRight" class="absolute text-xs text-slate-300 bg-black/60 px-3 py-1 rounded-lg">Kamera nije pokrenuta</span>
+                                </div>
+                            </div>
+                        </div>
+                        <canvas id="canvasLeft" class="hidden"></canvas>
+                        <canvas id="canvasRight" class="hidden"></canvas>
+                    </div>
+                </section>
+
+                <!-- ==================== KORAK 1: SIGURNOSNA PROVJERA SPOJA ==================== -->
+                <section id="step1Section" class="bg-white rounded-3xl shadow-md border border-slate-200 overflow-hidden no-print">
+                    <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <span class="w-8 h-8 rounded-full bg-blue-600 text-white font-extrabold text-sm flex items-center justify-center">1</span>
+                            <div>
+                                <h2 class="text-base font-extrabold text-slate-900">Korak 1 – Sigurnosna provjera spoja i mjernih opsega</h2>
+                                <p class="text-xs text-slate-500">Prije uključenja napajanja AI provjerava spajanje kruga i postavljene mjerne opsege</p>
+                            </div>
+                        </div>
+                        <span id="step1Badge" class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">Čeka provjeru</span>
+                    </div>
+
+                    <div class="p-5 space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-4">
+                            <p class="text-sm text-slate-600 max-w-2xl">
+                                Spojite ELPROS izvor napajanja (isključen), klizni otpornik, digitalni voltmetar (paralelno) i analogni ampermetar (serijski) te postavite ispravne DC opsege. Zatim pokrenite AI provjeru.
+                            </p>
+                            <button id="btnCheckStep1" type="button" class="px-6 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white font-extrabold text-sm shadow-md transition flex items-center gap-2 cursor-pointer">
+                                <span>Provjeri spoj i mjerne opsege</span>
+                            </button>
+                        </div>
+
+                        <!-- Loader -->
+                        <div id="step1Loader" class="hidden items-center gap-3 bg-blue-50 border border-blue-200 rounded-2xl p-4 text-sm font-semibold text-blue-900">
+                            <svg class="animate-spin h-5 w-5 text-blue-600" viewBox="0 0 24 24" fill="none">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                            </svg>
+                            <span>Gemini AI analizira fotografije radnog mjesta...</span>
+                        </div>
+
+                        <!-- Povratna informacija -->
+                        <div id="step1Feedback" class="hidden rounded-2xl p-4 text-sm space-y-2"></div>
+                    </div>
+                </section>
+
+                <!-- ==================== KORAK 2: MJERNA TABLICA I U-I GRAF ==================== -->
+                <section id="step2Section" class="bg-white rounded-3xl shadow-md border border-slate-200 overflow-hidden opacity-60 pointer-events-none transition no-print">
+                    <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <span class="w-8 h-8 rounded-full bg-slate-400 text-white font-extrabold text-sm flex items-center justify-center" id="step2NumberIcon">2</span>
+                            <div>
+                                <h2 class="text-base font-extrabold text-slate-900">Korak 2 – Mjerna tablica, provjera očitanja i U-I graf</h2>
+                                <p class="text-xs text-slate-500">Pomaknite klizač otpornika (≥10% razlike), očitajte U i I, izračunajte R = U / I i provjerite svaki redak</p>
+                            </div>
+                        </div>
+                        <span id="step2Badge" class="px-3 py-1 rounded-full bg-slate-200 text-slate-700 text-xs font-bold">Zaključano (dovršite Korak 1)</span>
+                    </div>
+
+                    <div class="p-5 space-y-6">
+                        <!-- Tablica 5 redaka -->
+                        <div class="overflow-x-auto rounded-2xl border border-slate-200">
+                            <table class="w-full text-left border-collapse min-w-[680px]">
+                                <thead>
+                                    <tr class="bg-slate-100 text-slate-700 text-xs uppercase tracking-wider">
+                                        <th class="py-3 px-4 font-extrabold w-16">R.br.</th>
+                                        <th class="py-3 px-4 font-extrabold">Napon U (V)</th>
+                                        <th class="py-3 px-4 font-extrabold">Struja I (A)</th>
+                                        <th class="py-3 px-4 font-extrabold">Izračunati otpor R (Ω)</th>
+                                        <th class="py-3 px-4 font-extrabold text-center w-36">Provjera</th>
+                                        <th class="py-3 px-4 font-extrabold">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="measurementTableBody" class="divide-y divide-slate-200 text-sm"></tbody>
+                            </table>
+                        </div>
+
+                        <!-- U-I graf uživo -->
+                        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4">
+                            <h3 class="text-sm font-extrabold text-slate-800 mb-3">U-I karakteristika uživo</h3>
+                            <div class="h-64 sm:h-72 w-full">
+                                <canvas id="liveUIChart"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Završni unos srednjeg otpora Rsr -->
+                        <div class="bg-blue-50 border-2 border-blue-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                            <div class="flex-1 max-w-sm">
+                                <label for="inputRsr" class="block text-sm font-extrabold text-navy-900 mb-1.5">
+                                    Konačni izračun srednjeg otpora R<sub>sr</sub> (Ω):
+                                </label>
+                                <input id="inputRsr" type="number" step="any" placeholder="npr. 47.20" class="w-full rounded-xl border-2 border-blue-300 bg-white px-4 py-2.5 text-sm font-bold focus:border-blue-600 outline-none">
+                            </div>
+                            <button id="btnFinishExercise" type="button" class="px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg transition cursor-pointer">
+                                Završi vježbu i ocijeni ✓
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ==================== 3. ZAVRŠNI IZVJEŠTAJ (#reportSection) ==================== -->
+                <section id="reportSection" class="hidden bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden print-card">
+                    <div class="bg-gradient-to-r from-navy-900 to-navy-800 px-6 py-5 text-white flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 class="text-xl font-extrabold">Završni laboratorijski izvještaj</h2>
+                            <p id="repMetaLine" class="text-xs sm:text-sm text-blue-200 mt-0.5"></p>
+                        </div>
+                        <div class="text-right">
+                            <div id="repGradeBadge" class="inline-block px-4 py-1.5 rounded-2xl bg-emerald-500 text-white font-extrabold text-lg shadow">
+                                Ocjena: 5 (odličan)
+                            </div>
+                            <div id="repPercentLine" class="text-xs text-blue-200 font-semibold mt-1">100% (100 / 100 bod.)</div>
+                        </div>
+                    </div>
+
+                    <div class="p-6 space-y-6">
+                        <!-- Raščlamba bodova po 4 kategorije -->
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" id="repBreakdownGrid"></div>
+
+                        <!-- Sažetak mjerenja i Rsr -->
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+                            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+                                <h3 class="text-sm font-extrabold text-slate-800">Pregled mjerenja i srednji otpor</h3>
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-xs text-left border-collapse">
+                                        <thead>
+                                            <tr class="border-b border-slate-300 text-slate-600">
+                                                <th class="py-1.5 px-2">#</th>
+                                                <th class="py-1.5 px-2">U (V)</th>
+                                                <th class="py-1.5 px-2">I (A)</th>
+                                                <th class="py-1.5 px-2">R (Ω)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="repTableBody" class="divide-y divide-slate-200"></tbody>
+                                    </table>
+                                </div>
+                                <div id="repRsrSummary" class="text-xs font-bold text-slate-800 bg-white border border-slate-200 rounded-xl p-3"></div>
+                            </div>
+
+                            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4">
+                                <h3 class="text-sm font-extrabold text-slate-800 mb-2">Završni U-I graf</h3>
+                                <div class="h-56 w-full">
+                                    <canvas id="finalUIChart"></canvas>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Prijedlog bilješke za e-Dnevnik (RH) -->
+                        <div class="bg-indigo-50 border-2 border-indigo-200 rounded-2xl p-5 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <h3 class="text-sm font-extrabold text-indigo-950">Prijedlog bilješke za e-Dnevnik (RH)</h3>
+                                <button id="btnCopyReportNote" type="button" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer no-print">
+                                    Kopiraj bilješku
+                                </button>
+                            </div>
+                            <textarea id="repPedagogicalNote" rows="4" class="w-full rounded-xl border border-indigo-200 bg-white p-3 text-sm text-slate-800 leading-relaxed outline-none"></textarea>
+                        </div>
+
+                        <!-- Akcijski gumbi -->
+                        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 no-print">
+                            <button id="btnPrintPDF" type="button" class="px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-bold transition cursor-pointer">
+                                Spremi PDF izvještaj / Ispiši
+                            </button>
+                            <button id="btnSaveAndNext" type="button" class="px-6 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold shadow-lg transition cursor-pointer">
+                                Spremi i pripremi za sljedećeg učenika →
+                            </button>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- MODAL ZA UNOS NASTAVNIČKOG PIN-A (123321)                                 -->
+    <!-- ========================================================================= -->
+    <div id="pinModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-extrabold text-slate-900">Nastavnički pristup</h3>
+                <button id="btnClosePinModal" type="button" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 font-bold cursor-pointer">✕</button>
+            </div>
+            <p class="text-xs text-slate-500">Unesite nastavnički PIN za pristup API ključu, postavkama bodovanja i tablici ocjena.</p>
+            <input id="inputTeacherPin" type="password" inputmode="numeric" placeholder="Unesite PIN" class="w-full rounded-xl border-2 border-slate-300 px-4 py-3 text-center text-lg font-bold tracking-widest focus:border-blue-600 outline-none">
+            <p id="pinErrorMsg" class="hidden text-xs font-bold text-red-600 text-center">Pogrešan PIN. Pokušajte ponovno.</p>
+            <button id="btnSubmitPin" type="button" class="w-full py-3 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-extrabold text-sm transition cursor-pointer">
+                Otključaj nadzornu ploču
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- NASTAVNIČKA NADZORNA PLOČA (#teacherModal)                                -->
+    <!-- ========================================================================= -->
+    <div id="teacherModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5">
+        <div id="teacherModalContent" class="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-6xl w-full max-h-[94vh] overflow-y-auto flex flex-col">
+            <!-- Zaglavlje nastavničkog panela -->
+            <div class="sticky top-0 z-10 bg-navy-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3 no-print">
+                <div>
+                    <h2 class="text-lg font-extrabold">Nastavnička nadzorna ploča – ELPROS</h2>
+                    <p class="text-xs text-blue-200">Postavke AI modela, QR veze, bodovanja, vježbi i evidencija ocjena</p>
+                </div>
+                <button id="btnLockTeacher" type="button" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-extrabold transition cursor-pointer">
+                    🔒 Zaključaj nastavnički prikaz
+                </button>
+            </div>
+
+            <div class="p-6 space-y-6">
+                <!-- Gornji red: API + QR + Mrežni CSV -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 no-print">
+                    <!-- Gemini API i QR postavke -->
+                    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-4">
+                        <h3 class="text-sm font-extrabold text-slate-900 uppercase tracking-wider">1. Google Gemini API i QR adresa</h3>
+
+                        <div>
+                            <label for="teacherApiKey" class="block text-xs font-bold text-slate-600 mb-1">Google Gemini API ključ (skriveno od učenika)</label>
+                            <input id="teacherApiKey" type="password" placeholder="AIza..." class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-500 outline-none">
+                        </div>
+
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between gap-2">
+                                <label for="teacherModelSelect" class="text-xs font-bold text-slate-600">Odabir Gemini modela</label>
+                                <button id="btnFetchModels" type="button" class="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-xs font-bold cursor-pointer">
+                                    Dohvati dostupne modele
+                                </button>
+                            </div>
+                            <select id="teacherModelSelect" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold focus:border-blue-500 outline-none"></select>
+                            <input id="teacherCustomModel" type="text" placeholder="Ručni unos modela (opcionalno, npr. gemini-3.8-flash)" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs focus:border-blue-500 outline-none">
+                        </div>
+
+                        <div>
+                            <label for="teacherQrBaseUrl" class="block text-xs font-bold text-slate-600 mb-1">Javna URL adresa za QR kod (opcionalno za file://)</label>
+                            <input id="teacherQrBaseUrl" type="url" placeholder="npr. https://skola.github.io/elpros/elpros_lab.html" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs focus:border-blue-500 outline-none">
+                        </div>
+
+                        <button id="btnSaveApiSettings" type="button" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold transition cursor-pointer">
+                            Spremi API i QR postavke
+                        </button>
+                    </div>
+
+                    <!-- Mrežni CSV + Bodovanje -->
+                    <div class="space-y-5">
+                        <!-- Zajednički CSV na mrežnom disku -->
+                        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-3">
+                            <h3 class="text-sm font-extrabold text-slate-900 uppercase tracking-wider">2. Datoteka ocjena na mrežnom disku (CSV)</h3>
+                            <p class="text-xs text-slate-600">Povežite CSV datoteku (UTF-8 BOM, separator <code>;</code> za Excel) za automatsko spremanje ocjena.</p>
+                            <div class="flex flex-wrap items-center gap-3">
+                                <button id="btnPickCsvFile" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer">
+                                    Odaberi/stvori datoteku ocjena na mrežnom disku
+                                </button>
+                                <span id="csvFileStatus" class="text-xs font-semibold text-slate-500">Nije povezano (koristi se lokalna pohrana)</span>
+                            </div>
+                        </div>
+
+                        <!-- Prilagodba bodovanja -->
+                        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <h3 class="text-sm font-extrabold text-slate-900 uppercase tracking-wider">3. Prilagodba bodovanja (zbroj = 100)</h3>
+                                <span id="weightsSumBadge" class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-extrabold">Zbroj: 100 / 100</span>
+                            </div>
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Spajanje kruga</label>
+                                    <input id="wSpoj" type="number" min="0" max="100" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Mjerni opsezi</label>
+                                    <input id="wOpsezi" type="number" min="0" max="100" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Točnost očitanja</label>
+                                    <input id="wOcitanje" type="number" min="0" max="100" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Točnost izračuna</label>
+                                    <input id="wIzracun" type="number" min="0" max="100" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold">
+                                </div>
+                            </div>
+                            <button id="btnSaveWeights" type="button" class="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition cursor-pointer">
+                                Spremi bodovanje
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Srednji red: Upravljanje vježbama i Testni snimak kamera -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 no-print">
+                    <!-- Vježbe -->
+                    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-3">
+                        <h3 class="text-sm font-extrabold text-slate-900 uppercase tracking-wider">4. Aktivna laboratorijska vježba</h3>
+                        <select id="teacherExerciseSelect" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-bold"></select>
+
+                        <div class="pt-2 border-t border-slate-200 space-y-2">
+                            <p class="text-xs font-bold text-slate-700">Dodaj novu vježbu:</p>
+                            <input id="newExName" type="text" placeholder="Naziv vježbe" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                            <textarea id="newExDesc" rows="2" placeholder="Opis pravilnog spoja (kako AI treba provjeriti krug)" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"></textarea>
+                            <input id="newExFormula" type="text" placeholder="Formula (npr. R = U / I)" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                            <button id="btnAddExercise" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">
+                                + Dodaj i aktiviraj vježbu
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Testni snimak kamera / slika -->
+                    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-3">
+                        <h3 class="text-sm font-extrabold text-slate-900 uppercase tracking-wider">5. Testni snimak kamera / AI vidljivost</h3>
+                        <p class="text-xs text-slate-600">Analizira slike iz trenutno aktivnog izvora (QR mobitel, učitane slike ili 4K USB kamere) i ispisuje što AI prepoznaje na radnom mjestu.</p>
+                        <button id="btnTestCameras" type="button" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold transition cursor-pointer">
+                            📷 Testni snimak kamera
+                        </button>
+                        <div id="testCameraOutput" class="hidden rounded-xl bg-white border border-slate-300 p-3 text-xs text-slate-800 whitespace-pre-wrap max-h-44 overflow-y-auto"></div>
+                    </div>
+                </div>
+
+                <!-- Tablica svih završenih vježbi -->
+                <div class="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <h3 class="text-base font-extrabold text-slate-900">Evidencija ocjena svih učenika (<span id="recordsCountLabel">0</span>)</h3>
+                        <div class="flex flex-wrap items-center gap-2 no-print">
+                            <button id="btnDownloadCsv" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                                Preuzmi CSV (Excel)
+                            </button>
+                            <button id="btnPrintAllReports" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer">
+                                Ispiši izvještaje
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs text-left border-collapse min-w-[820px]">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-700 uppercase">
+                                    <th class="py-2.5 px-3 font-extrabold">Datum</th>
+                                    <th class="py-2.5 px-3 font-extrabold">Radno mjesto</th>
+                                    <th class="py-2.5 px-3 font-extrabold">Učenik</th>
+                                    <th class="py-2.5 px-3 font-extrabold">Razred</th>
+                                    <th class="py-2.5 px-3 font-extrabold">Grupa</th>
+                                    <th class="py-2.5 px-3 font-extrabold">Vježba</th>
+                                    <th class="py-2.5 px-3 font-extrabold">Bodovi</th>
+                                    <th class="py-2.5 px-3 font-extrabold">Ocjena</th>
+                                    <th class="py-2.5 px-3 font-extrabold">Bilješka za e-Dnevnik</th>
+                                </tr>
+                            </thead>
+                            <tbody id="teacherRecordsBody" class="divide-y divide-slate-200"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- GLAVNA JAVASCRIPT LOGIKA (SVE UNUTAR DOMContentLoaded + TRY/CATCH)        -->
+    <!-- ========================================================================= -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            'use strict';
+
+            // =========================================================================
+            // 1. POMOĆNE FUNKCIJE (DOM, STORAGE, TOAST, CLIPBOARD, SLIKE)
+            // =========================================================================
+            const $ = function (id) { return document.getElementById(id); };
+
+            function bind(id, evt, fn) {
+                const el = $(id);
+                if (el) el.addEventListener(evt, fn);
+            }
+
+            function safeGet(key, fallback) {
+                try {
+                    const v = localStorage.getItem(key);
+                    return v !== null ? v : fallback;
+                } catch (e) {
+                    return fallback;
+                }
+            }
+
+            function safeSet(key, value) {
+                try {
+                    localStorage.setItem(key, value);
+                } catch (e) {
+                    // Ignoriraj grešku ako je localStorage blokiran
+                }
+            }
+
+            function safeGetJSON(key, fallback) {
+                try {
+                    const raw = localStorage.getItem(key);
+                    if (!raw) return fallback;
+                    return JSON.parse(raw);
+                } catch (e) {
+                    return fallback;
+                }
+            }
+
+            function showToast(message, type) {
+                const container = $('toastContainer');
+                if (!container) return;
+                const colors = {
+                    success: 'bg-emerald-600 text-white border-emerald-700',
+                    error: 'bg-red-600 text-white border-red-700',
+                    warning: 'bg-amber-500 text-white border-amber-600',
+                    info: 'bg-navy-900 text-white border-slate-700'
+                };
+                const div = document.createElement('div');
+                div.className = 'pointer-events-auto rounded-2xl border px-4 py-3 text-xs sm:text-sm font-semibold shadow-xl transition-all ' + (colors[type] || colors.info);
+                div.textContent = message;
+                container.appendChild(div);
+                setTimeout(function () {
+                    div.style.opacity = '0';
+                    setTimeout(function () { div.remove(); }, 300);
+                }, 4200);
+            }
+
+            function copyToClipboard(text) {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.focus();
+                    ta.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    showToast('Bilješka je kopirana u međuspremnik!', 'success');
+                } catch (e) {
+                    showToast('Nije moguće kopirati tekst.', 'error');
+                }
+            }
+
+            function cleanModelName(name) {
+                return String(name || '').trim().replace(/^models\//, '');
+            }
+
+            function normalizeBench(val) {
+                const s = String(val || 'Radno mjesto 1');
+                const m = s.match(/(\d+)/);
+                const num = m ? Math.min(12, Math.max(1, parseInt(m[1], 10))) : 1;
+                return 'Radno mjesto ' + num;
+            }
+
+            function escapeHtml(str) {
+                return String(str || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
+
+            function resizeImageFile(file, maxDim, quality) {
+                return new Promise(function (resolve, reject) {
+                    const reader = new FileReader();
+                    reader.onerror = function () { reject(new Error('Greška pri čitanju slike.')); };
+                    reader.onload = function (ev) {
+                        const img = new Image();
+                        img.onerror = function () { reject(new Error('Neispravan format slike.')); };
+                        img.onload = function () {
+                            let w = img.naturalWidth;
+                            let h = img.naturalHeight;
+                            if (w > maxDim || h > maxDim) {
+                                const ratio = Math.min(maxDim / w, maxDim / h);
+                                w = Math.round(w * ratio);
+                                h = Math.round(h * ratio);
+                            }
+                            const canvas = document.createElement('canvas');
+                            canvas.width = w;
+                            canvas.height = h;
+                            const ctx = canvas.getContext('2d');
+                            ctx.drawImage(img, 0, 0, w, h);
+                            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+                            resolve({ dataUrl: dataUrl, base64: dataUrl.split(',')[1] });
+                        };
+                        img.src = ev.target.result;
+                    };
+                    reader.readAsDataURL(file);
+                });
+            }
+
+            // =========================================================================
+            // 2. PROVJERA MOBILNOG NAČINA (?mobilePeer=...) - STROGO IZOLIRANO
+            // =========================================================================
+            const urlParams = new URLSearchParams(window.location.search);
+            const mobilePeerTarget = (urlParams.get('mobilePeer') || '').trim();
+            const mobileStationParam = (urlParams.get('station') || '').trim();
+
+            if (mobilePeerTarget) {
+                startMobileSenderMode(mobilePeerTarget, mobileStationParam);
+                return;
+            } else {
+                // Osiguraj da je desktop prikaz vidljiv, a mobilni skriven
+                $('desktopApp').classList.remove('hidden');
+                $('mobileView').classList.add('hidden');
+            }
+
+            function startMobileSenderMode(targetId, stationLabel) {
+                $('desktopApp').classList.add('hidden');
+                $('mobileView').classList.remove('hidden');
+
+                if (stationLabel) {
+                    $('mobileStationLabel').textContent = 'Ciljno mjesto: ' + stationLabel;
+                } else {
+                    $('mobileStationLabel').textContent = 'Sesija: ' + targetId;
+                }
+
+                bind('btnMobileBackDesktop', 'click', function () {
+                    const cleanUrl = window.location.href.split('?')[0];
+                    window.location.href = cleanUrl;
+                });
+
+                let mPeer = null;
+                let mConn = null;
+                let mImages = [];
+                let mConnected = false;
+
+                function setMobileStatus(state, text) {
+                    const box = $('mobileConnBox');
+                    const dot = $('mobileConnDot');
+                    const lbl = $('mobileConnText');
+                    const btnRe = $('btnMobileReconnect');
+                    lbl.textContent = text;
+
+                    if (state === 'connected') {
+                        mConnected = true;
+                        box.className = 'rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-3.5 flex items-center justify-between gap-3';
+                        dot.className = 'w-3 h-3 rounded-full bg-emerald-500 shrink-0';
+                        lbl.className = 'text-sm font-bold text-emerald-900';
+                        btnRe.classList.add('hidden');
+                    } else if (state === 'error') {
+                        mConnected = false;
+                        box.className = 'rounded-2xl border-2 border-red-300 bg-red-50 p-3.5 flex items-center justify-between gap-3';
+                        dot.className = 'w-3 h-3 rounded-full bg-red-500 shrink-0';
+                        lbl.className = 'text-sm font-bold text-red-900';
+                        btnRe.classList.remove('hidden');
+                    } else {
+                        mConnected = false;
+                        box.className = 'rounded-2xl border-2 border-amber-300 bg-amber-50 p-3.5 flex items-center justify-between gap-3';
+                        dot.className = 'w-3 h-3 rounded-full bg-amber-500 animate-pulse shrink-0';
+                        lbl.className = 'text-sm font-bold text-amber-900';
+                        btnRe.classList.add('hidden');
+                    }
+                    updateMobileBtn();
+                }
+
+                function updateMobileBtn() {
+                    const btn = $('btnMobileSend');
+                    $('mobileImgCount').textContent = String(mImages.length);
+                    btn.textContent = '🚀 Pošalji slike na računalo (' + mImages.length + ')';
+                    btn.disabled = !mConnected || mImages.length === 0;
+                }
+
+                function renderMobileGrid() {
+                    const grid = $('mobilePreviewGrid');
+                    if (mImages.length === 0) {
+                        grid.innerHTML = '<div class="col-span-full text-center py-6 text-xs text-slate-400">Nema odabranih slika. Uslikajte široki kadar stola i krupne kadrove instrumenata.</div>';
+                    } else {
+                        grid.innerHTML = mImages.map(function (img, idx) {
+                            return '<div class="relative rounded-xl overflow-hidden border border-slate-200 aspect-square bg-slate-100">' +
+                                '<img src="' + img.dataUrl + '" alt="Slika ' + (idx + 1) + '" class="w-full h-full object-cover">' +
+                                '<span class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-bold">#' + (idx + 1) + '</span>' +
+                                '<button type="button" data-idx="' + idx + '" class="btn-m-del absolute top-1 right-1 w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center shadow cursor-pointer">×</button>' +
+                            '</div>';
+                        }).join('');
+
+                        grid.querySelectorAll('.btn-m-del').forEach(function (b) {
+                            b.addEventListener('click', function () {
+                                mImages.splice(parseInt(b.getAttribute('data-idx'), 10), 1);
+                                renderMobileGrid();
+                            });
+                        });
+                    }
+                    updateMobileBtn();
+                }
+
+                async function addMobileFiles(fileList) {
+                    if (!fileList || fileList.length === 0) return;
+                    $('mobileSendSuccess').classList.add('hidden');
+                    const arr = Array.from(fileList);
+                    for (let i = 0; i < arr.length; i++) {
+                        if (mImages.length >= 8) {
+                            showToast('Maksimalno 8 slika po slanju.', 'warning');
+                            break;
+                        }
+                        try {
+                            const res = await resizeImageFile(arr[i], 1600, 0.82);
+                            mImages.push(res);
+                        } catch (err) {
+                            showToast('Greška pri obradi slike.', 'error');
+                        }
+                    }
+                    renderMobileGrid();
+                }
+
+                bind('mobileInputCamera', 'change', function (e) { addMobileFiles(e.target.files); e.target.value = ''; });
+                bind('mobileInputGallery', 'change', function (e) { addMobileFiles(e.target.files); e.target.value = ''; });
+                bind('btnMobileClearList', 'click', function () {
+                    mImages = [];
+                    $('mobileSendSuccess').classList.add('hidden');
+                    renderMobileGrid();
+                });
+
+                function connectMobilePeer() {
+                    if (typeof Peer === 'undefined') {
+                        setMobileStatus('error', 'PeerJS nije dostupan. Provjerite internet.');
+                        return;
+                    }
+                    try {
+                        if (mPeer) mPeer.destroy();
+                        setMobileStatus('connecting', 'Povezivanje s računalom...');
+                        mPeer = new Peer();
+                        mPeer.on('open', function () {
+                            mConn = mPeer.connect(targetId, { reliable: true });
+                            mConn.on('open', function () {
+                                setMobileStatus('connected', 'Mobitel spojen s računalom');
+                            });
+                            mConn.on('data', function (msg) {
+                                if (msg && msg.type === 'ack') {
+                                    $('mobileSendProgress').classList.add('hidden');
+                                    $('mobileSendSuccess').classList.remove('hidden');
+                                    $('mobileSendSuccess').textContent = 'Poslano! Slike (' + msg.count + ') su stigle na računalo.';
+                                    updateMobileBtn();
+                                }
+                            });
+                            mConn.on('close', function () { setMobileStatus('error', 'Veza prekinuta.'); });
+                            mConn.on('error', function () { setMobileStatus('error', 'Greška veze.'); });
+                        });
+                        mPeer.on('error', function () {
+                            setMobileStatus('error', 'Računalo nije pronađeno. Provjerite QR sesiju.');
+                        });
+                    } catch (e) {
+                        setMobileStatus('error', 'Greška pri spajanju: ' + e.message);
+                    }
+                }
+
+                bind('btnMobileReconnect', 'click', connectMobilePeer);
+
+                bind('btnMobileSend', 'click', async function () {
+                    if (!mConn || !mConnected || mImages.length === 0) return;
+                    const btn = $('btnMobileSend');
+                    const prog = $('mobileSendProgress');
+                    const succ = $('mobileSendSuccess');
+                    const replaceOld = $('mobileReplaceCheckbox').checked;
+
+                    btn.disabled = true;
+                    succ.classList.add('hidden');
+                    prog.classList.remove('hidden');
+                    prog.textContent = 'Slanje slika (0 / ' + mImages.length + ')...';
+
+                    try {
+                        mConn.send({ type: 'batch_start', replaceOld: replaceOld, total: mImages.length });
+                        for (let i = 0; i < mImages.length; i++) {
+                            prog.textContent = 'Slanje fotografije ' + (i + 1) + ' / ' + mImages.length + '...';
+                            mConn.send({ type: 'image', index: i, total: mImages.length, dataUrl: mImages[i].dataUrl, base64: mImages[i].base64 });
+                            await new Promise(function (r) { setTimeout(r, 120); });
+                        }
+                        mConn.send({ type: 'batch_end', total: mImages.length });
+                        prog.textContent = 'Čekam potvrdu računala...';
+                    } catch (err) {
+                        prog.classList.add('hidden');
+                        showToast('Greška pri slanju: ' + err.message, 'error');
+                        updateMobileBtn();
+                    }
+                });
+
+                connectMobilePeer();
+            }
+
+            // =========================================================================
+            // 3. KONFIGURACIJA I STANJE DESKTOP APLIKACIJE
+            // =========================================================================
+            const TEACHER_PIN = '123321';
+            const KEYS = {
+                API: 'elpros_gemini_api_key',
+                MODEL: 'elpros_gemini_model',
+                QR_URL: 'elpros_qr_base_url',
+                WEIGHTS: 'elpros_weights',
+                EXERCISES: 'elpros_exercises',
+                ACTIVE_EX: 'elpros_active_ex_id',
+                BENCH: 'elpros_bench_name',
+                RECORDS: 'elpros_grade_records'
+            };
+
+            const DEFAULT_MODELS = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.5-pro'];
+            const DEFAULT_EXERCISES = [
+                {
+                    id: 'ex-ui-default',
+                    name: 'Određivanje otpora U-I metodom',
+                    description: 'ELPROS izvor istosmjernog napona (DC) spojen serijski s velikim kliznim otpornikom (reostatom) i analognim ampermetrom (DC opseg). Digitalni voltmetar (DC opseg) spojen je paralelno na otpornik. Svi mjerni vodovi moraju biti u ispravnim buksnama.',
+                    formula: 'R = U / I ; Rsr = (R1 + R2 + R3 + R4 + R5) / 5'
+                }
+            ];
+
+            function loadWeights() {
+                const w = safeGetJSON(KEYS.WEIGHTS, null);
+                if (w && (w.spoj + w.opsezi + w.ocitanje + w.izracun === 100)) return w;
+                return { spoj: 30, opsezi: 20, ocitanje: 25, izracun: 25 };
+            }
+
+            const config = {
+                apiKey: safeGet(KEYS.API, ''),
+                model: cleanModelName(safeGet(KEYS.MODEL, 'gemini-3.8-flash')) || 'gemini-3.8-flash',
+                qrBaseUrl: safeGet(KEYS.QR_URL, ''),
+                weights: loadWeights(),
+                exercises: safeGetJSON(KEYS.EXERCISES, DEFAULT_EXERCISES),
+                activeExId: safeGet(KEYS.ACTIVE_EX, 'ex-ui-default')
+            };
+
+            if (!Array.isArray(config.exercises) || config.exercises.length === 0) {
+                config.exercises = JSON.parse(JSON.stringify(DEFAULT_EXERCISES));
+            }
+
+            let records = safeGetJSON(KEYS.RECORDS, []);
+            if (!Array.isArray(records)) records = [];
+
+            let csvFileHandle = null;
+            let activeSourceTab = 'qr'; // 'qr' | 'upload' | 'camera'
+            let qrImages = [];
+            let uploadImages = [];
+            let desktopPeer = null;
+            let desktopPeerId = '';
+            let incomingBatchCount = 0;
+
+            let streamLeft = null;
+            let streamRight = null;
+            let liveChart = null;
+            let finalChart = null;
+
+            const session = {
+                active: false,
+                bench: normalizeBench(safeGet(KEYS.BENCH, 'Radno mjesto 1')),
+                firstName: '',
+                lastName: '',
+                studentClass: '',
+                group: '',
+                exercise: null,
+                scores: { spoj: 30, opsezi: 20, ocitanje: 25, izracun: 25 },
+                step1Passed: false,
+                step1Errors: [],
+                rows: [],
+                rowErrors: [],
+                rsrStudent: null,
+                rsrTrue: null,
+                finalRecord: null
+            };
+
+            function getActiveExercise() {
+                return config.exercises.find(function (e) { return e.id === config.activeExId; }) || config.exercises[0];
+            }
+
+            function updateApiBanner() {
+                $('apiMissingBanner').classList.toggle('hidden', Boolean(config.apiKey));
+            }
+
+            function updateExerciseUI() {
+                const ex = getActiveExercise();
+                $('headerExerciseName').textContent = ex.name;
+                $('loginExerciseSubtitle').textContent = 'Aktivna vježba: ' + ex.name;
+                $('loginExerciseDesc').textContent = ex.description;
+                $('loginExerciseFormula').textContent = 'Formula: ' + ex.formula;
+            }
+
+            function updateHeaderScores() {
+                const s = session.scores;
+                const total = Math.max(0, Math.round(s.spoj + s.opsezi + s.ocitanje + s.izracun));
+                $('hdrTotalScore').textContent = total + ' / 100 bod.';
+                $('hdrScoreSpoj').textContent = Math.round(s.spoj);
+                $('hdrScoreOpsezi').textContent = Math.round(s.opsezi);
+                $('hdrScoreOcitanje').textContent = Math.round(s.ocitanje);
+                $('hdrScoreIzracun').textContent = Math.round(s.izracun);
+            }
+
+            // =========================================================================
+            // 4. GEMINI API POZIVI + AUTOMATSKI HTTP 404 FALLBACK
+            // =========================================================================
+            async function fetchAvailableFlashModel(apiKey) {
+                const url = 'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(apiKey);
+                const resp = await fetch(url);
+                if (!resp.ok) throw new Error('Nije moguće dohvatiti popis modela (HTTP ' + resp.status + ').');
+                const data = await resp.json();
+                const list = (data.models || []).filter(function (m) {
+                    return m.supportedGenerationMethods && m.supportedGenerationMethods.indexOf('generateContent') !== -1;
+                }).map(function (m) { return cleanModelName(m.name); });
+
+                const flashModels = list.filter(function (n) { return /gemini-.*flash/i.test(n); });
+                flashModels.sort().reverse();
+                return { bestFlash: flashModels[0] || list[0] || '', all: list };
+            }
+
+            async function callGeminiAPI(opts) {
+                if (!config.apiKey) {
+                    throw new Error('Google Gemini API ključ nije unesen. Nastavnik ga treba postaviti u Nastavnik / Postavke.');
+                }
+
+                async function executeRequest(modelName) {
+                    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent?key=' + encodeURIComponent(config.apiKey);
+                    const parts = [{ text: opts.prompt }];
+                    if (Array.isArray(opts.images)) {
+                        opts.images.forEach(function (b64) {
+                            parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
+                        });
+                    }
+                    const body = {
+                        contents: [{ parts: parts }],
+                        generationConfig: { temperature: 0.2 }
+                    };
+                    if (opts.expectJson) {
+                        body.generationConfig.responseMimeType = 'application/json';
+                    }
+                    const resp = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body)
+                    });
+                    return resp;
+                }
+
+                let modelToUse = cleanModelName(config.model) || 'gemini-3.8-flash';
+                let resp = await executeRequest(modelToUse);
+
+                // Automatski fallback kod HTTP 404
+                if (resp.status === 404) {
+                    try {
+                        const found = await fetchAvailableFlashModel(config.apiKey);
+                        if (found.bestFlash && found.bestFlash !== modelToUse) {
+                            modelToUse = found.bestFlash;
+                            config.model = modelToUse;
+                            safeSet(KEYS.MODEL, modelToUse);
+                            populateModelDropdown(found.all, modelToUse);
+                            showToast('Model ažuriran na dostupni: ' + modelToUse, 'info');
+                            resp = await executeRequest(modelToUse);
+                        }
+                    } catch (e) {
+                        // Nastavi na obradu greške ispod
+                    }
+                }
+
+                if (!resp.ok) {
+                    let msg = 'HTTP ' + resp.status;
+                    try {
+                        const errJson = await resp.json();
+                        if (errJson.error && errJson.error.message) msg += ': ' + errJson.error.message;
+                    } catch (e) {}
+                    throw new Error('Greška Gemini API-ja (' + msg + ')');
+                }
+
+                const json = await resp.json();
+                const text = json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts
+                    ? json.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('\n').trim()
+                    : '';
+
+                if (!text) throw new Error('Gemini API je vratio prazan odgovor.');
+
+                if (opts.expectJson) {
+                    const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/i, '').trim();
+                    try {
+                        return JSON.parse(cleaned);
+                    } catch (e) {
+                        const match = cleaned.match(/\{[\s\S]*\}/);
+                        if (match) return JSON.parse(match[0]);
+                        throw new Error('AI odgovor nije valjan JSON format.');
+                    }
+                }
+                return text;
+            }
+
+            // =========================================================================
+            // 5. IZVORI SLIKA (TAB A: QR MOBITEL, TAB B: UPLOAD, TAB C: 4K KAMERE)
+            // =========================================================================
+            function switchSourceTab(tab) {
+                activeSourceTab = tab;
+                const activeCls = 'px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition bg-white text-navy-900 shadow-sm cursor-pointer';
+                const inactiveCls = 'px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition text-slate-600 hover:text-slate-900 cursor-pointer';
+
+                $('tabSourceQR').className = tab === 'qr' ? activeCls : inactiveCls;
+                $('tabSourceUpload').className = tab === 'upload' ? activeCls : inactiveCls;
+                $('tabSourceCamera').className = tab === 'camera' ? activeCls : inactiveCls;
+
+                $('panelSourceQR').classList.toggle('hidden', tab !== 'qr');
+                $('panelSourceUpload').classList.toggle('hidden', tab !== 'upload');
+                $('panelSourceCamera').classList.toggle('hidden', tab !== 'camera');
+
+                if (tab === 'qr' && !desktopPeer) {
+                    initDesktopQRSession();
+                }
+            }
+
+            bind('tabSourceQR', 'click', function () { switchSourceTab('qr'); });
+            bind('tabSourceUpload', 'click', function () { switchSourceTab('upload'); });
+            bind('tabSourceCamera', 'click', function () { switchSourceTab('camera'); });
+
+            function buildQRMobileUrl(peerId) {
+                let base = (config.qrBaseUrl || '').trim();
+                if (!base) base = window.location.href.split('?')[0].split('#')[0];
+                const sep = base.indexOf('?') === -1 ? '?' : '&';
+                return base + sep + 'mobilePeer=' + encodeURIComponent(peerId) + '&station=' + encodeURIComponent(session.bench);
+            }
+
+            function renderQRCodeBox() {
+                const box = $('qrCodeBox');
+                const notice = $('qrFileProtocolNotice');
+                const isFile = window.location.protocol === 'file:';
+                notice.classList.toggle('hidden', !(isFile && !(config.qrBaseUrl || '').trim()));
+
+                if (!desktopPeerId) return;
+                $('qrSessionIdLabel').textContent = desktopPeerId;
+                box.innerHTML = '';
+
+                if (typeof QRCode === 'undefined') {
+                    box.innerHTML = '<span class="text-xs text-red-600 p-2">QRCode biblioteka nije učitana (nema interneta).</span>';
+                    return;
+                }
+                try {
+                    new QRCode(box, {
+                        text: buildQRMobileUrl(desktopPeerId),
+                        width: 180,
+                        height: 180,
+                        colorDark: '#0b1528',
+                        colorLight: '#ffffff',
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                } catch (e) {
+                    box.textContent = 'Greška pri generiranju QR koda.';
+                }
+            }
+
+            function setQRStatus(state, text) {
+                const badge = $('qrStatusBadge');
+                const dot = $('qrStatusDot');
+                const lbl = $('qrStatusText');
+                lbl.textContent = text;
+                if (state === 'connected') {
+                    badge.className = 'w-full px-3 py-2 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-bold flex items-center justify-center gap-2';
+                    dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500';
+                } else if (state === 'error') {
+                    badge.className = 'w-full px-3 py-2 rounded-xl bg-red-100 border border-red-300 text-red-900 text-xs font-bold flex items-center justify-center gap-2';
+                    dot.className = 'w-2.5 h-2.5 rounded-full bg-red-500';
+                } else {
+                    badge.className = 'w-full px-3 py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold flex items-center justify-center gap-2';
+                    dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse';
+                }
+            }
+
+            function initDesktopQRSession() {
+                if (typeof Peer === 'undefined') {
+                    setQRStatus('error', 'PeerJS nije učitan (provjerite internet).');
+                    $('qrCodeBox').innerHTML = '<span class="text-xs text-slate-500 p-2">Offline način – koristite Tab B ili C.</span>';
+                    return;
+                }
+                try {
+                    if (desktopPeer) desktopPeer.destroy();
+                    const rand = Math.random().toString(36).substring(2, 6);
+                    const id = 'elpros-' + rand + '-' + String(Date.now()).slice(-3);
+                    setQRStatus('waiting', 'Pokretanje QR sesije...');
+                    desktopPeer = new Peer(id);
+
+                    desktopPeer.on('open', function (openedId) {
+                        desktopPeerId = openedId;
+                        renderQRCodeBox();
+                        setQRStatus('waiting', 'Čekam povezivanje mobitela...');
+                    });
+
+                    desktopPeer.on('connection', function (conn) {
+                        setQRStatus('connected', 'Mobitel spojen');
+                        showToast('Mobitel je povezan putem QR koda!', 'success');
+
+                        conn.on('data', function (msg) {
+                            if (!msg || typeof msg !== 'object') return;
+                            if (msg.type === 'batch_start') {
+                                incomingBatchCount = 0;
+                                if (msg.replaceOld) qrImages = [];
+                                setQRStatus('connected', 'Primanje slika (0/' + msg.total + ')...');
+                            } else if (msg.type === 'image') {
+                                if (qrImages.length < 8) {
+                                    qrImages.push({ dataUrl: msg.dataUrl, base64: msg.base64 });
+                                }
+                                incomingBatchCount++;
+                                setQRStatus('connected', 'Primljeno ' + incomingBatchCount + ' / ' + msg.total + ' slika...');
+                                renderGallery('qrGalleryGrid', 'qrGalleryCount', qrImages, 'Još nema primljenih slika.', function (i) {
+                                    qrImages.splice(i, 1);
+                                    renderGallery('qrGalleryGrid', 'qrGalleryCount', qrImages, 'Još nema primljenih slika.', arguments.callee);
+                                });
+                            } else if (msg.type === 'batch_end') {
+                                renderQRGallery();
+                                setQRStatus('connected', 'Mobitel spojen (slika: ' + qrImages.length + ')');
+                                try { conn.send({ type: 'ack', count: incomingBatchCount }); } catch (e) {}
+                                showToast('Primljeno ' + incomingBatchCount + ' fotografija s mobitela!', 'success');
+                            }
+                        });
+
+                        conn.on('close', function () {
+                            setQRStatus('waiting', 'Mobitel odspojen. Skenirajte QR kod opet.');
+                        });
+                    });
+
+                    desktopPeer.on('error', function () {
+                        setQRStatus('error', 'Greška PeerJS veze. Kliknite "Novi QR kod".');
+                    });
+                } catch (e) {
+                    setQRStatus('error', 'PeerJS greška: ' + e.message);
+                }
+            }
+
+            function renderGallery(gridId, countId, list, emptyText, onRemove) {
+                const grid = $(gridId);
+                $(countId).textContent = String(list.length);
+                if (list.length === 0) {
+                    grid.innerHTML = '<div class="col-span-full flex items-center justify-center py-8 text-xs sm:text-sm text-slate-400 text-center">' + emptyText + '</div>';
+                    return;
+                }
+                grid.innerHTML = list.map(function (item, idx) {
+                    return '<div class="relative rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm aspect-video">' +
+                        '<img src="' + item.dataUrl + '" alt="Slika ' + (idx + 1) + '" class="w-full h-full object-cover">' +
+                        '<span class="absolute bottom-1 left-1 px-2 py-0.5 rounded bg-black/75 text-white text-[11px] font-bold">Slika ' + (idx + 1) + '</span>' +
+                        '<button type="button" data-i="' + idx + '" class="btn-rm-img absolute top-1 right-1 w-6 h-6 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center shadow cursor-pointer">×</button>' +
+                    '</div>';
+                }).join('');
+
+                grid.querySelectorAll('.btn-rm-img').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        onRemove(parseInt(btn.getAttribute('data-i'), 10));
+                    });
+                });
+            }
+
+            function renderQRGallery() {
+                renderGallery('qrGalleryGrid', 'qrGalleryCount', qrImages, 'Još nema primljenih slika. Skenirajte QR kod mobitelom.', function (i) {
+                    qrImages.splice(i, 1);
+                    renderQRGallery();
+                });
+            }
+
+            function renderUploadGallery() {
+                renderGallery('uploadGalleryGrid', 'uploadGalleryCount', uploadImages, 'Nema učitanih fotografija.', function (i) {
+                    uploadImages.splice(i, 1);
+                    renderUploadGallery();
+                });
+            }
+
+            bind('btnNewQR', 'click', function () {
+                initDesktopQRSession();
+                showToast('Generiran je novi QR kod.', 'info');
+            });
+
+            bind('btnOpenMobileTest', 'click', function () {
+                if (!desktopPeerId) {
+                    showToast('QR sesija se još inicijalizira.', 'warning');
+                    return;
+                }
+                window.open(buildQRMobileUrl(desktopPeerId), '_blank');
+            });
+
+            bind('btnClearQRImages', 'click', function () {
+                qrImages = [];
+                renderQRGallery();
+                showToast('QR galerija je očišćena.', 'info');
+            });
+
+            // Tab B: Upload s računala
+            async function addUploadedFiles(fileList) {
+                if (!fileList || fileList.length === 0) return;
+                const files = Array.from(fileList).filter(function (f) { return f.type && f.type.startsWith('image/'); });
+                let count = 0;
+                for (let i = 0; i < files.length; i++) {
+                    if (uploadImages.length >= 8) {
+                        showToast('Maksimalno 8 slika u galeriji.', 'warning');
+                        break;
+                    }
+                    try {
+                        const res = await resizeImageFile(files[i], 1600, 0.85);
+                        uploadImages.push(res);
+                        count++;
+                    } catch (e) {
+                        showToast('Greška pri obradi datoteke ' + files[i].name, 'error');
+                    }
+                }
+                if (count > 0) {
+                    renderUploadGallery();
+                    showToast('Učitano slika: ' + count, 'success');
+                }
+            }
+
+            bind('inputUploadFiles', 'change', function (e) { addUploadedFiles(e.target.files); e.target.value = ''; });
+            bind('btnClearUploadImages', 'click', function () {
+                uploadImages = [];
+                renderUploadGallery();
+                showToast('Učitane fotografije su uklonjene.', 'info');
+            });
+
+            const dz = $('uploadDropzone');
+            if (dz) {
+                dz.addEventListener('dragover', function (e) { e.preventDefault(); dz.classList.add('border-blue-500', 'bg-blue-50'); });
+                dz.addEventListener('dragleave', function () { dz.classList.remove('border-blue-500', 'bg-blue-50'); });
+                dz.addEventListener('drop', function (e) {
+                    e.preventDefault();
+                    dz.classList.remove('border-blue-500', 'bg-blue-50');
+                    if (e.dataTransfer && e.dataTransfer.files) addUploadedFiles(e.dataTransfer.files);
+                });
+            }
+
+            // Tab C: 4K USB Kamere
+            function stopStream(stream) {
+                if (stream) {
+                    stream.getTracks().forEach(function (t) { t.stop(); });
+                }
+            }
+
+            async function startCamera(side, deviceId) {
+                if (!deviceId) return;
+                const videoEl = $(side === 'left' ? 'videoLeft' : 'videoRight');
+                const statusEl = $(side === 'left' ? 'statusCamLeft' : 'statusCamRight');
+                if (side === 'left') stopStream(streamLeft);
+                else stopStream(streamRight);
+
+                statusEl.textContent = 'Pokretanje 4K kamere...';
+                statusEl.classList.remove('hidden');
+
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        video: { deviceId: { exact: deviceId }, width: { ideal: 3840 }, height: { ideal: 2160 } },
+                        audio: false
+                    });
+                    if (side === 'left') streamLeft = stream;
+                    else streamRight = stream;
+                    videoEl.srcObject = stream;
+                    videoEl.onloadedmetadata = function () {
+                        statusEl.textContent = videoEl.videoWidth + '×' + videoEl.videoHeight;
+                    };
+                } catch (err) {
+                    statusEl.textContent = 'Greška kamere: ' + err.message;
+                    showToast('Nije moguće pokrenuti kameru: ' + err.message, 'error');
+                }
+            }
+
+            async function refreshCameras() {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+                    showToast('Preglednik ne podržava pristup kamerama na ovoj adresi.', 'warning');
+                    return;
+                }
+                try {
+                    const tmp = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                    stopStream(tmp);
+                    const devices = await navigator.mediaDevices.enumerateDevices();
+                    const cams = devices.filter(function (d) { return d.kind === 'videoinput'; });
+
+                    const selL = $('selectCamLeft');
+                    const selR = $('selectCamRight');
+                    selL.innerHTML = '<option value="">-- Odaberi lijevu --</option>';
+                    selR.innerHTML = '<option value="">-- Odaberi desnu --</option>';
+                    cams.forEach(function (c, i) {
+                        const label = c.label || ('USB Kamera ' + (i + 1));
+                        selL.add(new Option(label, c.deviceId));
+                        selR.add(new Option(label, c.deviceId));
+                    });
+                    if (cams.length >= 1) {
+                        selL.value = cams[0].deviceId;
+                        startCamera('left', cams[0].deviceId);
+                    }
+                    if (cams.length >= 2) {
+                        selR.value = cams[1].deviceId;
+                        startCamera('right', cams[1].deviceId);
+                    }
+                    showToast('Pronađeno kamera: ' + cams.length, 'success');
+                } catch (err) {
+                    showToast('Pristup kamerama odbijen: ' + err.message, 'error');
+                }
+            }
+
+            bind('btnRefreshCameras', 'click', refreshCameras);
+            bind('selectCamLeft', 'change', function (e) { startCamera('left', e.target.value); });
+            bind('selectCamRight', 'change', function (e) { startCamera('right', e.target.value); });
+
+            function getActiveImagesBase64() {
+                if (activeSourceTab === 'qr') {
+                    if (qrImages.length === 0) throw new Error('Nema primljenih slika s mobitela. Skenirajte QR kod i pošaljite barem 1 sliku.');
+                    return qrImages.map(function (i) { return i.base64; });
+                }
+                if (activeSourceTab === 'upload') {
+                    if (uploadImages.length === 0) throw new Error('Niste učitali nijednu sliku s računala.');
+                    return uploadImages.map(function (i) { return i.base64; });
+                }
+                const vL = $('videoLeft');
+                const vR = $('videoRight');
+                if (!vL.srcObject || !vR.srcObject || vL.videoWidth === 0 || vR.videoWidth === 0) {
+                    throw new Error('Obje USB kamere moraju biti pokrenute. Kliknite "Pokreni / Osvježi kamere" ili odaberite Tab A / Tab B.');
+                }
+                function snap(v, c) {
+                    const maxDim = 2560;
+                    let w = v.videoWidth, h = v.videoHeight;
+                    if (w > maxDim || h > maxDim) {
+                        const r = Math.min(maxDim / w, maxDim / h);
+                        w = Math.round(w * r);
+                        h = Math.round(h * r);
+                    }
+                    c.width = w; c.height = h;
+                    c.getContext('2d').drawImage(v, 0, 0, w, h);
+                    return c.toDataURL('image/jpeg', 0.88).split(',')[1];
+                }
+                return [snap(vL, $('canvasLeft')), snap(vR, $('canvasRight'))];
+            }
+
+            // =========================================================================
+            // 6. PRIJAVA UČENIKA I PRIPREMA RADNOG PROSTORA
+            // =========================================================================
+            $('inputBench').value = session.bench;
+            bind('inputBench', 'change', function (e) {
+                session.bench = normalizeBench(e.target.value);
+                safeSet(KEYS.BENCH, session.bench);
+            });
+
+            function resetWorkspaceState() {
+                session.scores = {
+                    spoj: config.weights.spoj,
+                    opsezi: config.weights.opsezi,
+                    ocitanje: config.weights.ocitanje,
+                    izracun: config.weights.izracun
+                };
+                session.step1Passed = false;
+                session.step1Errors = [];
+                session.rowErrors = [];
+                session.rsrStudent = null;
+                session.rsrTrue = null;
+                session.finalRecord = null;
+                session.rows = Array.from({ length: 5 }, function (_, idx) {
+                    return { index: idx, u: null, i: null, r: null, verified: false, attempts: 0 };
+                });
+
+                updateHeaderScores();
+
+                // Reset Korak 1 UI
+                $('step1Badge').textContent = 'Čeka provjeru';
+                $('step1Badge').className = 'px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold';
+                $('step1Feedback').classList.add('hidden');
+                $('step1Feedback').innerHTML = '';
+
+                // Zaključaj Korak 2
+                const s2 = $('step2Section');
+                s2.classList.add('opacity-60', 'pointer-events-none');
+                $('step2NumberIcon').className = 'w-8 h-8 rounded-full bg-slate-400 text-white font-extrabold text-sm flex items-center justify-center';
+                $('step2Badge').textContent = 'Zaključano (dovršite Korak 1)';
+                $('step2Badge').className = 'px-3 py-1 rounded-full bg-slate-200 text-slate-700 text-xs font-bold';
+                $('inputRsr').value = '';
+
+                // Sakrij završni izvještaj
+                $('reportSection').classList.add('hidden');
+
+                buildMeasurementTable();
+                renderUIChart('liveUIChart', false);
+            }
+
+            bind('studentLoginForm', 'submit', function (e) {
+                e.preventDefault();
+                const fn = $('inputFirstName').value.trim();
+                const ln = $('inputLastName').value.trim();
+                const cl = $('inputClass').value.trim();
+                const gr = $('inputGroup').value.trim();
+                const bench = normalizeBench($('inputBench').value);
+
+                if (!fn || !ln || !cl || !gr) {
+                    showToast('Molimo popunite Ime, Prezime, Razred i Grupu.', 'warning');
+                    return;
+                }
+
+                session.active = true;
+                session.bench = bench;
+                session.firstName = fn;
+                session.lastName = ln;
+                session.studentClass = cl;
+                session.group = gr;
+                session.exercise = getActiveExercise();
+                safeSet(KEYS.BENCH, bench);
+
+                // Ažuriraj zaglavlje
+                $('hdrBench').textContent = bench;
+                $('hdrName').textContent = fn + ' ' + ln;
+                $('hdrClass').textContent = cl;
+                $('hdrGroup').textContent = 'Grupa ' + gr;
+                $('headerStudentBadge').classList.remove('hidden');
+
+                resetWorkspaceState();
+
+                $('loginView').classList.add('hidden');
+                $('workspaceView').classList.remove('hidden');
+
+                if (activeSourceTab === 'qr') {
+                    if (!desktopPeer) initDesktopQRSession();
+                    else renderQRCodeBox();
+                }
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            });
+
+            // =========================================================================
+            // 7. KORAK 1: SIGURNOSNA PROVJERA SPOJA I OPSEGA
+            // =========================================================================
+            bind('btnCheckStep1', 'click', async function () {
+                let images;
+                try {
+                    images = getActiveImagesBase64();
+                } catch (err) {
+                    showToast(err.message, 'warning');
+                    return;
+                }
+
+                const btn = $('btnCheckStep1');
+                const loader = $('step1Loader');
+                const fb = $('step1Feedback');
+
+                btn.disabled = true;
+                loader.classList.remove('hidden');
+                loader.classList.add('flex');
+
+                const ex = session.exercise || getActiveExercise();
+                const prompt = [
+                    'Ti si iskusni nastavnik praktične nastave u hrvatskoj elektrotehničkoj školi (ELPROS laboratorij).',
+                    'Vježba: "' + ex.name + '".',
+                    'Opis pravilnog spoja: ' + ex.description,
+                    'Priloženo je ' + images.length + ' fotografija radnog mjesta. Promatraj ih zajedno.',
+                    'Provjeri ELPROS izvor napajanja, klizni otpornik, digitalni voltmetar (paralelno) i analogni ampermetar (serijski):',
+                    '1) Spajanje kruga: Jesu li instrumenti i otpornik ispravno spojeni te jesu li žice u pravim buksnama?',
+                    '2) Mjerni opsezi: Jesu li preklopnici na oba instrumenta na DC i prikladnom mjernom području?',
+                    'Vrati ISKLJUČIVO valjani JSON:',
+                    '{',
+                    '  "spoj_ispravan": true ili false,',
+                    '  "opsezi_ispravni": true ili false,',
+                    '  "uputa_spoj": "Kratka konkretna uputa na hrvatskom jeziku.",',
+                    '  "uputa_opsezi": "Kratka konkretna uputa na hrvatskom jeziku."',
+                    '}'
+                ].join('\n');
+
+                try {
+                    const res = await callGeminiAPI({ prompt: prompt, images: images, expectJson: true });
+                    fb.classList.remove('hidden');
+
+                    if (res.spoj_ispravan && res.opsezi_ispravni) {
+                        session.step1Passed = true;
+                        fb.className = 'rounded-2xl p-4 text-sm bg-emerald-50 border-2 border-emerald-400 text-emerald-900 space-y-1';
+                        fb.innerHTML = '<p class="font-extrabold text-base">✓ Spoj i opsezi su ispravni – smijete uključiti napajanje!</p>' +
+                            '<p>' + escapeHtml(res.uputa_spoj || 'Krug je ispravno spojen.') + '</p>' +
+                            '<p>' + escapeHtml(res.uputa_opsezi || 'Mjerni opsezi su ispravno postavljeni.') + '</p>';
+
+                        $('step1Badge').textContent = 'Ispravno ✓';
+                        $('step1Badge').className = 'px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold';
+
+                        // Otključaj Korak 2
+                        const s2 = $('step2Section');
+                        s2.classList.remove('opacity-60', 'pointer-events-none');
+                        $('step2NumberIcon').className = 'w-8 h-8 rounded-full bg-blue-600 text-white font-extrabold text-sm flex items-center justify-center';
+                        $('step2Badge').textContent = 'Otključano – mjerite 5 točaka';
+                        $('step2Badge').className = 'px-3 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-bold';
+                        showToast('Korak 1 uspješan! Možete uključiti napajanje i mjeriti.', 'success');
+                    } else {
+                        const msgs = [];
+                        if (!res.spoj_ispravan) {
+                            const pen = Math.max(1, Math.round(config.weights.spoj * 0.25));
+                            session.scores.spoj = Math.max(0, session.scores.spoj - pen);
+                            session.step1Errors.push('Greška pri spajanju kruga: ' + (res.uputa_spoj || ''));
+                            msgs.push('<p><strong>Spajanje kruga (-' + pen + ' bod.):</strong> ' + escapeHtml(res.uputa_spoj || 'Provjerite spoj ampermetra i voltmetra.') + '</p>');
+                        }
+                        if (!res.opsezi_ispravni) {
+                            const pen = Math.max(1, Math.round(config.weights.opsezi * 0.25));
+                            session.scores.opsezi = Math.max(0, session.scores.opsezi - pen);
+                            session.step1Errors.push('Greška pri odabiru opsega: ' + (res.uputa_opsezi || ''));
+                            msgs.push('<p><strong>Mjerni opsezi (-' + pen + ' bod.):</strong> ' + escapeHtml(res.uputa_opsezi || 'Provjerite DC preklopnike i područja.') + '</p>');
+                        }
+                        updateHeaderScores();
+                        fb.className = 'rounded-2xl p-4 text-sm bg-red-50 border-2 border-red-300 text-red-900 space-y-1.5';
+                        fb.innerHTML = '<p class="font-extrabold">✕ Pronađene su pogreške – NE uključujte napajanje dok ih ne ispravite:</p>' + msgs.join('');
+                        showToast('Spoj ili opsezi imaju pogrešku. Pogledajte uputu.', 'error');
+                    }
+                } catch (err) {
+                    showToast(err.message, 'error');
+                } finally {
+                    btn.disabled = false;
+                    loader.classList.add('hidden');
+                    loader.classList.remove('flex');
+                }
+            });
+
+            // =========================================================================
+            // 8. KORAK 2: MJERNA TABLICA (5 REDAKA) I U-I GRAF (CHART.JS)
+            // =========================================================================
+            function buildMeasurementTable() {
+                const tbody = $('measurementTableBody');
+                tbody.innerHTML = '';
+                for (let idx = 0; idx < 5; idx++) {
+                    const tr = document.createElement('tr');
+                    tr.className = 'hover:bg-slate-50/70';
+                    tr.innerHTML =
+                        '<td class="py-3 px-4 font-extrabold text-slate-700">' + (idx + 1) + '.</td>' +
+                        '<td class="py-2.5 px-4"><input id="rowU_' + idx + '" type="number" step="any" placeholder="0.00" class="w-28 rounded-xl border border-slate-300 px-3 py-1.5 text-sm font-semibold focus:border-blue-500 outline-none"></td>' +
+                        '<td class="py-2.5 px-4"><input id="rowI_' + idx + '" type="number" step="any" placeholder="0.000" class="w-28 rounded-xl border border-slate-300 px-3 py-1.5 text-sm font-semibold focus:border-blue-500 outline-none"></td>' +
+                        '<td class="py-2.5 px-4"><input id="rowR_' + idx + '" type="number" step="any" placeholder="0.00" class="w-28 rounded-xl border border-slate-300 px-3 py-1.5 text-sm font-semibold focus:border-blue-500 outline-none"></td>' +
+                        '<td class="py-2.5 px-4 text-center"><button id="btnRow_' + idx + '" type="button" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-xs font-bold transition cursor-pointer">Provjeri redak</button></td>' +
+                        '<td id="rowStatus_' + idx + '" class="py-2.5 px-4 text-xs text-slate-500">Čeka unos</td>';
+                    tbody.appendChild(tr);
+
+                    (function (rowIdx) {
+                        bind('btnRow_' + rowIdx, 'click', function () { verifyMeasurementRow(rowIdx); });
+                    })(idx);
+                }
+            }
+
+            async function verifyMeasurementRow(idx) {
+                const uVal = parseFloat($('rowU_' + idx).value);
+                const iVal = parseFloat($('rowI_' + idx).value);
+                const rVal = parseFloat($('rowR_' + idx).value);
+
+                if (isNaN(uVal) || isNaN(iVal) || isNaN(rVal) || iVal <= 0 || uVal < 0) {
+                    showToast('Unesite ispravne brojeve za U (V), I (A > 0) i R (Ω).', 'warning');
+                    return;
+                }
+
+                // Provjera pomaka klizača >= 10% u odnosu na prethodni verificirani redak
+                const prevRows = session.rows.filter(function (r) { return r.verified && r.index !== idx; });
+                if (prevRows.length > 0) {
+                    const last = prevRows[prevRows.length - 1];
+                    const diffU = last.u > 0 ? Math.abs(uVal - last.u) / last.u : 1;
+                    const diffI = last.i > 0 ? Math.abs(iVal - last.i) / last.i : 1;
+                    if (diffU < 0.10 && diffI < 0.10) {
+                        showToast('Pomaknite klizač otpornika! Vrijednosti U i I moraju se razlikovati barem 10% od prethodnog retka.', 'warning');
+                        return;
+                    }
+                }
+
+                let images;
+                try {
+                    images = getActiveImagesBase64();
+                } catch (err) {
+                    showToast(err.message, 'warning');
+                    return;
+                }
+
+                const btn = $('btnRow_' + idx);
+                const statusEl = $('rowStatus_' + idx);
+                btn.disabled = true;
+                btn.textContent = 'Provjera...';
+                statusEl.innerHTML = '<span class="text-blue-600 font-semibold">AI očitava instrumente...</span>';
+
+                const prompt = [
+                    'Ti si precizan laboratorijski AI za očitavanje mjernih instrumenata.',
+                    'Priloženo je ' + images.length + ' fotografija radnog mjesta.',
+                    'Očitaj vrijednosti:',
+                    '1) Digitalni voltmetar: napon U u voltima (V).',
+                    '2) Analogni ampermetar: struja I u amperima (A) prema postavljenom opsegu i položaju kazaljke.',
+                    '3) Provjeri je li kazaljka analognog ampermetra u prvoj trećini skale (premaleni otklon).',
+                    'Vrati ISKLJUČIVO valjani JSON:',
+                    '{',
+                    '  "ocitani_U_V": broj,',
+                    '  "ocitana_I_A": broj,',
+                    '  "kazaljka_prva_trecina": true ili false,',
+                    '  "upozorenje_opseg": "Kratko upozorenje ako treba promijeniti opseg ili prazan string."',
+                    '}'
+                ].join('\n');
+
+                try {
+                    const ai = await callGeminiAPI({ prompt: prompt, images: images, expectJson: true });
+                    const aiU = parseFloat(ai.ocitani_U_V);
+                    const aiI = parseFloat(ai.ocitana_I_A);
+
+                    if (isNaN(aiU) || isNaN(aiI) || aiI <= 0) {
+                        throw new Error('AI nije uspio jasno očitati instrumente sa slika. Pošaljite oštrije krupne kadrove.');
+                    }
+
+                    const errU = Math.abs(uVal - aiU) / Math.max(0.001, Math.abs(aiU)) > 0.02;
+                    const errI = Math.abs(iVal - aiI) / Math.max(0.0001, Math.abs(aiI)) > 0.05;
+                    const expectedR = uVal / iVal;
+                    const errR = Math.abs(rVal - expectedR) / Math.max(0.001, Math.abs(expectedR)) > 0.02;
+
+                    const warnHtml = ai.kazaljka_prva_trecina
+                        ? '<div class="mt-1 text-[11px] text-amber-700 font-bold">⚠ ' + escapeHtml(ai.upozorenje_opseg || 'Kazaljka je u prvoj trećini skale – smanjite mjerni opseg.') + '</div>'
+                        : '';
+
+                    if (!errU && !errI && !errR) {
+                        session.rows[idx] = { index: idx, u: uVal, i: iVal, r: rVal, verified: true, attempts: session.rows[idx].attempts + 1 };
+                        statusEl.innerHTML = '<span class="inline-block px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 font-bold">Točno ✓</span>' + warnHtml;
+                        btn.textContent = 'Provjereno ✓';
+                        btn.className = 'px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer';
+                        renderUIChart('liveUIChart', false);
+                        showToast('Redak ' + (idx + 1) + ' je točno očitan i izračunat!', 'success');
+                    } else {
+                        session.rows[idx].attempts++;
+                        const errors = [];
+                        if (errU || errI) {
+                            const penRead = Math.max(1, Math.round((config.weights.ocitanje / 5) * 0.4));
+                            session.scores.ocitanje = Math.max(0, session.scores.ocitanje - penRead);
+                            if (errU) { errors.push('očitanje napona U'); session.rowErrors.push('Redak ' + (idx + 1) + ': pogrešno očitanje U'); }
+                            if (errI) { errors.push('očitanje struje I'); session.rowErrors.push('Redak ' + (idx + 1) + ': pogrešno očitanje I'); }
+                        }
+                        if (errR) {
+                            const penCalc = Math.max(1, Math.round((config.weights.izracun / 5) * 0.4));
+                            session.scores.izracun = Math.max(0, session.scores.izracun - penCalc);
+                            errors.push('izračun otpora R');
+                            session.rowErrors.push('Redak ' + (idx + 1) + ': pogrešan izračun R');
+                        }
+                        updateHeaderScores();
+                        statusEl.innerHTML = '<span class="text-red-700 font-bold">✕ Greška: ' + errors.join(', ') + '. Ispravite unos.</span>' + warnHtml;
+                        btn.textContent = 'Provjeri opet';
+                        showToast('Provjerite ' + errors.join(' i ') + ' u retku ' + (idx + 1) + '.', 'error');
+                    }
+                } catch (err) {
+                    statusEl.innerHTML = '<span class="text-red-600 font-semibold">Greška provjere</span>';
+                    btn.textContent = 'Provjeri redak';
+                    showToast(err.message, 'error');
+                } finally {
+                    btn.disabled = false;
+                }
+            }
+
+            function renderUIChart(canvasId, isFinal) {
+                if (typeof Chart === 'undefined') return;
+                const canvas = $(canvasId);
+                if (!canvas) return;
+
+                const pts = session.rows
+                    .filter(function (r) { return r.verified && r.u !== null && r.i !== null; })
+                    .map(function (r) { return { x: r.i, y: r.u }; })
+                    .sort(function (a, b) { return a.x - b.x; });
+
+                if (isFinal && finalChart) { finalChart.destroy(); finalChart = null; }
+                if (!isFinal && liveChart) { liveChart.destroy(); liveChart = null; }
+
+                try {
+                    const instance = new Chart(canvas.getContext('2d'), {
+                        type: 'scatter',
+                        data: {
+                            datasets: [{
+                                label: 'Izmjerene točke U(I)',
+                                data: pts,
+                                showLine: true,
+                                borderColor: '#2563eb',
+                                backgroundColor: '#1d4ed8',
+                                pointRadius: 5,
+                                borderWidth: 2.5,
+                                tension: 0.1
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: {
+                                x: { title: { display: true, text: 'Struja I (A)', font: { weight: 'bold' } }, beginAtZero: true },
+                                y: { title: { display: true, text: 'Napon U (V)', font: { weight: 'bold' } }, beginAtZero: true }
+                            },
+                            plugins: { legend: { display: true } }
+                        }
+                    });
+                    if (isFinal) finalChart = instance;
+                    else liveChart = instance;
+                } catch (e) {
+                    // Ignoriraj grešku grafa
+                }
+            }
+
+            // =========================================================================
+            // 9. ZAVRŠNI IZVJEŠTAJ, OCJENA I PEDAGOŠKA BILJEŠKA ZA E-DNEVNIK (RH)
+            // =========================================================================
+            function calculateCroatianGrade(pct) {
+                if (pct >= 90) return { num: 5, text: 'odličan', cls: 'bg-emerald-500' };
+                if (pct >= 75) return { num: 4, text: 'vrlo dobar', cls: 'bg-blue-500' };
+                if (pct >= 60) return { num: 3, text: 'dobar', cls: 'bg-amber-500' };
+                if (pct >= 50) return { num: 2, text: 'dovoljan', cls: 'bg-orange-500' };
+                return { num: 1, text: 'nedovoljan', cls: 'bg-red-600' };
+            }
+
+            function buildLocalPedagogicalNote(pct, gradeObj) {
+                const s = session.scores;
+                const w = config.weights;
+                const spojPct = w.spoj ? (s.spoj / w.spoj) : 1;
+                const opseziPct = w.opsezi ? (s.opsezi / w.opsezi) : 1;
+                const ocitPct = w.ocitanje ? (s.ocitanje / w.ocitanje) : 1;
+                const izrPct = w.izracun ? (s.izracun / w.izracun) : 1;
+
+                const p1 = spojPct >= 0.9
+                    ? 'Učenik je samostalno i točno spojio strujni krug.'
+                    : (spojPct >= 0.6 ? 'Učenik je spojio strujni krug uz manje početne pogreške i samostalnu korekciju.' : 'Učenik je pokazao nesigurnost pri spajanju mjernog kruga te mu je bilo potrebno više pokušaja.');
+                const p2 = opseziPct >= 0.9
+                    ? 'Mjerni opsezi instrumenata odabrani su sigurno i ispravno.'
+                    : 'Pri odabiru mjernih područja i vrste struje potrebna je dodatna pozornost.';
+                const p3 = ocitPct >= 0.85
+                    ? 'Očitavanje digitalnog i analognog instrumenta bilo je pouzdano,'
+                    : 'Pri očitavanju instrumenata (posebno analogne skale) uočena je povremena nesigurnost,';
+                const p4 = izrPct >= 0.85
+                    ? 'a matematički izračun otpora i srednje vrijednosti točan.'
+                    : 'dok u proračunu otpora treba dodatno uvježbati primjenu Ohmova zakona i srednje vrijednosti.';
+                const rec = pct >= 90
+                    ? 'Preporuka: nastaviti razvijati preciznost u složenijim mjernim spojevima.'
+                    : 'Preporuka za napredak: ponoviti pravila serijskog i paralelnog spajanja instrumenata te pažljivije provjeravati mjerno područje prije očitanja.';
+
+                return p1 + ' ' + p2 + ' ' + p3 + ' ' + p4 + ' Ostvareni rezultat: ' + pct + '% (' + gradeObj.text + '). ' + rec;
+            }
+
+            bind('btnFinishExercise', 'click', async function () {
+                const verifiedRows = session.rows.filter(function (r) { return r.verified; });
+                if (verifiedRows.length === 0) {
+                    showToast('Morate provjeriti barem jedan redak mjerne tablice prije završetka.', 'warning');
+                    return;
+                }
+
+                const rsrInput = parseFloat($('inputRsr').value);
+                if (isNaN(rsrInput) || rsrInput <= 0) {
+                    showToast('Unesite svoj konačni izračun srednjeg otpora Rsr (Ω).', 'warning');
+                    return;
+                }
+
+                // Oduzmi proporcionalno bodove za neispunjene retke
+                const missing = 5 - verifiedRows.length;
+                if (missing > 0) {
+                    session.scores.ocitanje = Math.max(0, session.scores.ocitanje - Math.round((config.weights.ocitanje / 5) * missing));
+                    session.scores.izracun = Math.max(0, session.scores.izracun - Math.round((config.weights.izracun / 5) * missing));
+                }
+
+                const trueRsr = verifiedRows.reduce(function (acc, r) { return acc + r.r; }, 0) / verifiedRows.length;
+                const rsrErr = Math.abs(rsrInput - trueRsr) / Math.max(0.001, trueRsr) > 0.02;
+                if (rsrErr) {
+                    const pen = Math.max(1, Math.round(config.weights.izracun * 0.15));
+                    session.scores.izracun = Math.max(0, session.scores.izracun - pen);
+                    session.rowErrors.push('Netočan konačni izračun srednjeg otpora Rsr');
+                }
+
+                session.rsrStudent = rsrInput;
+                session.rsrTrue = trueRsr;
+                updateHeaderScores();
+
+                const s = session.scores;
+                const total = Math.max(0, Math.min(100, Math.round(s.spoj + s.opsezi + s.ocitanje + s.izracun)));
+                const grade = calculateCroatianGrade(total);
+
+                // Prikaži izvještaj
+                $('reportSection').classList.remove('hidden');
+                $('repMetaLine').textContent = session.bench + ' • ' + session.firstName + ' ' + session.lastName + ' (' + session.studentClass + ', Grupa ' + session.group + ') • ' + session.exercise.name;
+                $('repGradeBadge').textContent = 'Ocjena: ' + grade.num + ' (' + grade.text + ')';
+                $('repGradeBadge').className = 'inline-block px-4 py-1.5 rounded-2xl text-white font-extrabold text-lg shadow ' + grade.cls;
+                $('repPercentLine').textContent = total + '% (' + total + ' / 100 bod.)';
+
+                $('repBreakdownGrid').innerHTML = [
+                    { name: 'Spajanje kruga', val: Math.round(s.spoj), max: config.weights.spoj },
+                    { name: 'Mjerni opsezi', val: Math.round(s.opsezi), max: config.weights.opsezi },
+                    { name: 'Točnost očitanja', val: Math.round(s.ocitanje), max: config.weights.ocitanje },
+                    { name: 'Točnost izračuna', val: Math.round(s.izracun), max: config.weights.izracun }
+                ].map(function (c) {
+                    return '<div class="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-center">' +
+                        '<div class="text-xs font-bold text-slate-500">' + c.name + '</div>' +
+                        '<div class="text-xl font-extrabold text-navy-900 mt-1">' + c.val + ' <span class="text-xs font-semibold text-slate-400">/ ' + c.max + '</span></div>' +
+                    '</div>';
+                }).join('');
+
+                $('repTableBody').innerHTML = verifiedRows.map(function (r) {
+                    return '<tr><td class="py-1.5 px-2 font-bold">' + (r.index + 1) + '.</td><td class="py-1.5 px-2">' + r.u.toFixed(2) + '</td><td class="py-1.5 px-2">' + r.i.toFixed(3) + '</td><td class="py-1.5 px-2 font-bold">' + r.r.toFixed(2) + '</td></tr>';
+                }).join('');
+
+                $('repRsrSummary').innerHTML = 'Učenikov R<sub>sr</sub>: <strong>' + rsrInput.toFixed(2) + ' Ω</strong> &nbsp;|&nbsp; Očekivani R<sub>sr</sub>: <strong>' + trueRsr.toFixed(2) + ' Ω</strong> ' +
+                    (rsrErr ? '<span class="text-red-600">(odstupanje &gt;2%)</span>' : '<span class="text-emerald-600">(točno ✓)</span>');
+
+                renderUIChart('finalUIChart', true);
+
+                // Generiranje pedagoške bilješke (AI + automatski lokalni fallback)
+                const localNote = buildLocalPedagogicalNote(total, grade);
+                $('repPedagogicalNote').value = localNote;
+
+                if (config.apiKey) {
+                    try {
+                        const notePrompt = [
+                            'Napiši kratku, objektivnu pedagošku bilješku za hrvatski e-Dnevnik u skladu s Pravilnikom o vrednovanju u RH (maksimalno 3 do 4 rečenice, hrvatski jezik).',
+                            'Vježba: ' + session.exercise.name,
+                            'Bodovi: Spajanje ' + Math.round(s.spoj) + '/' + config.weights.spoj + ', Opsezi ' + Math.round(s.opsezi) + '/' + config.weights.opsezi + ', Očitanje ' + Math.round(s.ocitanje) + '/' + config.weights.ocitanje + ', Izračun ' + Math.round(s.izracun) + '/' + config.weights.izracun + '.',
+                            'Ukupno: ' + total + '%, ocjena ' + grade.num + ' (' + grade.text + ').',
+                            'Konkretne pogreške tijekom vježbe: ' + (session.step1Errors.concat(session.rowErrors).join('; ') || 'Nije bilo značajnih pogrešaka.'),
+                            'Opiši razinu samostalnosti pri spajanju i odabiru opsega, sigurnost pri očitavanju i točnost proračuna te daj kratku formativnu preporuku za napredak. Vrati samo čisti tekst bilješke.'
+                        ].join('\n');
+                        const aiNote = await callGeminiAPI({ prompt: notePrompt, expectJson: false });
+                        if (aiNote && aiNote.length > 20) {
+                            $('repPedagogicalNote').value = aiNote.trim();
+                        }
+                    } catch (e) {
+                        // Zadrži lokalnu pedagošku bilješku
+                    }
+                }
+
+                session.finalRecord = {
+                    date: new Date().toLocaleString('hr-HR'),
+                    bench: session.bench,
+                    firstName: session.firstName,
+                    lastName: session.lastName,
+                    studentClass: session.studentClass,
+                    group: session.group,
+                    exercise: session.exercise.name,
+                    spoj: Math.round(s.spoj),
+                    opsezi: Math.round(s.opsezi),
+                    ocitanje: Math.round(s.ocitanje),
+                    izracun: Math.round(s.izracun),
+                    total: total,
+                    grade: grade.num + ' (' + grade.text + ')',
+                    rsr: rsrInput.toFixed(2),
+                    note: $('repPedagogicalNote').value
+                };
+
+                $('reportSection').scrollIntoView({ behavior: 'smooth' });
+            });
+
+            bind('btnCopyReportNote', 'click', function () {
+                copyToClipboard($('repPedagogicalNote').value);
+            });
+
+            bind('btnPrintPDF', 'click', function () {
+                window.print();
+            });
+
+            bind('btnSaveAndNext', 'click', async function () {
+                if (session.finalRecord) {
+                    session.finalRecord.note = $('repPedagogicalNote').value;
+                    records.push(session.finalRecord);
+                    safeSet(KEYS.RECORDS, JSON.stringify(records));
+                    await syncCsvFileIfConnected();
+                    showToast('Rezultat spremljen! Ekran je spreman za sljedećeg učenika.', 'success');
+                }
+
+                // Resetiraj za sljedećeg učenika
+                session.active = false;
+                $('inputFirstName').value = '';
+                $('inputLastName').value = '';
+                $('inputClass').value = '';
+                $('inputGroup').value = '';
+                $('headerStudentBadge').classList.add('hidden');
+                $('workspaceView').classList.add('hidden');
+                $('loginView').classList.remove('hidden');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            });
+
+            // =========================================================================
+            // 10. CSV IZVOZ (EXCEL UTF-8 BOM + FILE SYSTEM ACCESS API)
+            // =========================================================================
+            function buildCsvContent() {
+                const header = ['Datum', 'Radno mjesto', 'Ime', 'Prezime', 'Razred', 'Grupa', 'Vježba', 'Spajanje', 'Opsezi', 'Očitanje', 'Izračun', 'Ukupno (%)', 'Ocjena', 'Rsr (Ohm)', 'Bilješka za e-Dnevnik'];
+                const esc = function (v) { return '"' + String(v === undefined || v === null ? '' : v).replace(/"/g, '""') + '"'; };
+                const lines = [header.map(esc).join(';')];
+                records.forEach(function (r) {
+                    lines.push([
+                        r.date, normalizeBench(r.bench), r.firstName, r.lastName, r.studentClass, r.group || '',
+                        r.exercise, r.spoj, r.opsezi, r.ocitanje, r.izracun, r.total, r.grade, r.rsr || '', r.note || ''
+                    ].map(esc).join(';'));
+                });
+                return '\uFEFF' + lines.join('\r\n');
+            }
+
+            async function syncCsvFileIfConnected() {
+                if (!csvFileHandle) return;
+                try {
+                    const writable = await csvFileHandle.createWritable();
+                    await writable.write(buildCsvContent());
+                    await writable.close();
+                } catch (e) {
+                    showToast('Nije moguće zapisati u povezanu CSV datoteku: ' + e.message, 'warning');
+                }
+            }
+
+            bind('btnPickCsvFile', 'click', async function () {
+                if (typeof window.showSaveFilePicker !== 'function') {
+                    showToast('Ovaj preglednik ne podržava izravno spremanje na mrežni disk. Koristite "Preuzmi CSV (Excel)".', 'warning');
+                    return;
+                }
+                try {
+                    csvFileHandle = await window.showSaveFilePicker({
+                        suggestedName: 'ELPROS_Ocjene.csv',
+                        types: [{ description: 'CSV datoteka (Excel)', accept: { 'text/csv': ['.csv'] } }]
+                    });
+                    await syncCsvFileIfConnected();
+                    $('csvFileStatus').textContent = 'Povezano: ' + csvFileHandle.name;
+                    $('csvFileStatus').className = 'text-xs font-bold text-emerald-700';
+                    showToast('CSV datoteka ocjena je povezana!', 'success');
+                } catch (e) {
+                    if (e.name !== 'AbortError') showToast('Greška pri povezivanju CSV datoteke.', 'error');
+                }
+            });
+
+            bind('btnDownloadCsv', 'click', function () {
+                const blob = new Blob([buildCsvContent()], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'ELPROS_Ocjene_' + new Date().toISOString().slice(0, 10) + '.csv';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            });
+
+            // =========================================================================
+            // 11. NASTAVNIČKI PIN I NADZORNA PLOČA (PIN: 123321)
+            // =========================================================================
+            function populateModelDropdown(list, selected) {
+                const sel = $('teacherModelSelect');
+                const merged = Array.from(new Set(DEFAULT_MODELS.concat(list || []).concat([selected || 'gemini-3.8-flash'])));
+                sel.innerHTML = '';
+                merged.forEach(function (m) {
+                    if (m) sel.add(new Option(m, m));
+                });
+                sel.value = selected || 'gemini-3.8-flash';
+            }
+
+            function renderTeacherExercises() {
+                const sel = $('teacherExerciseSelect');
+                sel.innerHTML = '';
+                config.exercises.forEach(function (ex) {
+                    sel.add(new Option(ex.name, ex.id));
+                });
+                sel.value = config.activeExId;
+            }
+
+            function updateWeightsSumUI() {
+                const sum = (parseInt($('wSpoj').value, 10) || 0) +
+                            (parseInt($('wOpsezi').value, 10) || 0) +
+                            (parseInt($('wOcitanje').value, 10) || 0) +
+                            (parseInt($('wIzracun').value, 10) || 0);
+                const badge = $('weightsSumBadge');
+                badge.textContent = 'Zbroj: ' + sum + ' / 100';
+                badge.className = sum === 100
+                    ? 'px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-extrabold'
+                    : 'px-2.5 py-1 rounded-lg bg-red-100 text-red-800 text-xs font-extrabold';
+                return sum;
+            }
+
+            function renderTeacherRecordsTable() {
+                $('recordsCountLabel').textContent = String(records.length);
+                const tbody = $('teacherRecordsBody');
+                if (records.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-400">Još nema spremljenih rezultata vježbi.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = records.map(function (r, idx) {
+                    return '<tr class="hover:bg-slate-50 align-top">' +
+                        '<td class="py-2.5 px-3 whitespace-nowrap text-slate-500">' + escapeHtml(r.date) + '</td>' +
+                        '<td class="py-2.5 px-3 font-bold whitespace-nowrap">' + escapeHtml(normalizeBench(r.bench)) + '</td>' +
+                        '<td class="py-2.5 px-3 font-bold whitespace-nowrap">' + escapeHtml(r.firstName + ' ' + r.lastName) + '</td>' +
+                        '<td class="py-2.5 px-3">' + escapeHtml(r.studentClass) + '</td>' +
+                        '<td class="py-2.5 px-3">' + escapeHtml(r.group || '-') + '</td>' +
+                        '<td class="py-2.5 px-3">' + escapeHtml(r.exercise) + '</td>' +
+                        '<td class="py-2.5 px-3 font-bold whitespace-nowrap">' + r.total + '%</td>' +
+                        '<td class="py-2.5 px-3 font-extrabold text-navy-900 whitespace-nowrap">' + escapeHtml(r.grade) + '</td>' +
+                        '<td class="py-2.5 px-3 min-w-[240px]">' +
+                            '<p class="text-[11px] text-slate-700 mb-1.5">' + escapeHtml(r.note) + '</p>' +
+                            '<button type="button" data-rec="' + idx + '" class="btn-copy-rec px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-[11px] font-bold cursor-pointer no-print">Kopiraj bilješku</button>' +
+                        '</td>' +
+                    '</tr>';
+                }).join('');
+
+                tbody.querySelectorAll('.btn-copy-rec').forEach(function (b) {
+                    b.addEventListener('click', function () {
+                        const i = parseInt(b.getAttribute('data-rec'), 10);
+                        if (records[i]) copyToClipboard(records[i].note || '');
+                    });
+                });
+            }
+
+            function openTeacherDashboard() {
+                $('teacherApiKey').value = config.apiKey;
+                populateModelDropdown(DEFAULT_MODELS, config.model);
+                $('teacherCustomModel').value = '';
+                $('teacherQrBaseUrl').value = config.qrBaseUrl || '';
+
+                $('wSpoj').value = config.weights.spoj;
+                $('wOpsezi').value = config.weights.opsezi;
+                $('wOcitanje').value = config.weights.ocitanje;
+                $('wIzracun').value = config.weights.izracun;
+                updateWeightsSumUI();
+
+                renderTeacherExercises();
+                renderTeacherRecordsTable();
+                $('teacherModal').classList.remove('hidden');
+            }
+
+            bind('btnOpenTeacher', 'click', function () {
+                $('inputTeacherPin').value = '';
+                $('pinErrorMsg').classList.add('hidden');
+                $('pinModal').classList.remove('hidden');
+                setTimeout(function () { $('inputTeacherPin').focus(); }, 50);
+            });
+
+            bind('btnClosePinModal', 'click', function () {
+                $('pinModal').classList.add('hidden');
+            });
+
+            function verifyTeacherPin() {
+                if ($('inputTeacherPin').value.trim() === TEACHER_PIN) {
+                    $('pinModal').classList.add('hidden');
+                    openTeacherDashboard();
+                } else {
+                    $('pinErrorMsg').classList.remove('hidden');
+                    $('inputTeacherPin').value = '';
+                    $('inputTeacherPin').focus();
+                }
+            }
+
+            bind('btnSubmitPin', 'click', verifyTeacherPin);
+            bind('inputTeacherPin', 'keydown', function (e) { if (e.key === 'Enter') verifyTeacherPin(); });
+
+            bind('btnLockTeacher', 'click', function () {
+                $('teacherModal').classList.add('hidden');
+                showToast('Nastavnički prikaz je zaključan.', 'info');
+            });
+
+            bind('btnFetchModels', 'click', async function () {
+                const key = $('teacherApiKey').value.trim() || config.apiKey;
+                if (!key) {
+                    showToast('Prvo unesite Google Gemini API ključ.', 'warning');
+                    return;
+                }
+                const btn = $('btnFetchModels');
+                btn.textContent = 'Dohvaćanje...';
+                try {
+                    const res = await fetchAvailableFlashModel(key);
+                    populateModelDropdown(res.all, res.bestFlash || config.model);
+                    showToast('Pronađeno dostupnih modela: ' + res.all.length, 'success');
+                } catch (err) {
+                    showToast(err.message, 'error');
+                } finally {
+                    btn.textContent = 'Dohvati dostupne modele';
+                }
+            });
+
+            bind('btnSaveApiSettings', 'click', function () {
+                config.apiKey = $('teacherApiKey').value.trim();
+                const customM = cleanModelName($('teacherCustomModel').value);
+                const selM = cleanModelName($('teacherModelSelect').value);
+                config.model = customM || selM || 'gemini-3.8-flash';
+                config.qrBaseUrl = $('teacherQrBaseUrl').value.trim();
+
+                safeSet(KEYS.API, config.apiKey);
+                safeSet(KEYS.MODEL, config.model);
+                safeSet(KEYS.QR_URL, config.qrBaseUrl);
+
+                if (customM) populateModelDropdown([customM], customM);
+                updateApiBanner();
+                if (desktopPeerId) renderQRCodeBox();
+                showToast('API i QR postavke su spremljene (model: ' + config.model + ').', 'success');
+            });
+
+            ['wSpoj', 'wOpsezi', 'wOcitanje', 'wIzracun'].forEach(function (id) {
+                bind(id, 'input', updateWeightsSumUI);
+            });
+
+            bind('btnSaveWeights', 'click', function () {
+                if (updateWeightsSumUI() !== 100) {
+                    showToast('Zbroj sve 4 kategorije mora iznositi točno 100 bodova!', 'error');
+                    return;
+                }
+                config.weights = {
+                    spoj: parseInt($('wSpoj').value, 10) || 0,
+                    opsezi: parseInt($('wOpsezi').value, 10) || 0,
+                    ocitanje: parseInt($('wOcitanje').value, 10) || 0,
+                    izracun: parseInt($('wIzracun').value, 10) || 0
+                };
+                safeSet(KEYS.WEIGHTS, JSON.stringify(config.weights));
+                showToast('Bodovni pragovi su spremljeni.', 'success');
+            });
+
+            bind('teacherExerciseSelect', 'change', function (e) {
+                config.activeExId = e.target.value;
+                safeSet(KEYS.ACTIVE_EX, config.activeExId);
+                updateExerciseUI();
+                showToast('Aktivna vježba je promijenjena.', 'success');
+            });
+
+            bind('btnAddExercise', 'click', function () {
+                const name = $('newExName').value.trim();
+                const desc = $('newExDesc').value.trim();
+                const formula = $('newExFormula').value.trim();
+                if (!name || !desc) {
+                    showToast('Unesite barem naziv i opis pravilnog spoja.', 'warning');
+                    return;
+                }
+                const newEx = {
+                    id: 'ex-' + Date.now(),
+                    name: name,
+                    description: desc,
+                    formula: formula || 'R = U / I'
+                };
+                config.exercises.push(newEx);
+                config.activeExId = newEx.id;
+                safeSet(KEYS.EXERCISES, JSON.stringify(config.exercises));
+                safeSet(KEYS.ACTIVE_EX, config.activeExId);
+                $('newExName').value = '';
+                $('newExDesc').value = '';
+                $('newExFormula').value = '';
+                renderTeacherExercises();
+                updateExerciseUI();
+                showToast('Nova vježba je dodana i aktivirana!', 'success');
+            });
+
+            bind('btnTestCameras', 'click', async function () {
+                const out = $('testCameraOutput');
+                let images;
+                try {
+                    images = getActiveImagesBase64();
+                } catch (err) {
+                    showToast(err.message, 'warning');
+                    return;
+                }
+                out.classList.remove('hidden');
+                out.textContent = 'Slanje ' + images.length + ' slika na Gemini AI analizu...';
+                try {
+                    const desc = await callGeminiAPI({
+                        prompt: 'Opiši kratko i precizno na hrvatskom jeziku što vidiš na priloženih ' + images.length + ' fotografija elektrotehničkog radnog mjesta (uređaji, spojevi, položaj preklopnika, očitanja i kvaliteta kadra).',
+                        images: images,
+                        expectJson: false
+                    });
+                    out.textContent = desc;
+                } catch (err) {
+                    out.textContent = 'GREŠKA: ' + err.message;
+                }
+            });
+
+            bind('btnPrintAllReports', 'click', function () {
+                window.print();
+            });
+
+            // =========================================================================
+            // 12. POČETNA INICIJALIZACIJA
+            // =========================================================================
+            updateApiBanner();
+            updateExerciseUI();
+            populateModelDropdown(DEFAULT_MODELS, config.model);
+            switchSourceTab('qr');
+        });
+    </script>
+</body>
+</html>
